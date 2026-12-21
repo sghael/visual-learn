@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>4. Position and long context · Smol Training Playbook · Visual Learn</title>
+<meta name="description" content="How rotary position embeddings encode word order, and how they are stretched to long contexts.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%231c1b18'/%3E%3Cpath d='M18 20l14 26 14-26' fill='none' stroke='%23fcfbf7' stroke-width='6'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=Source+Sans+3:wght@400;500;600&family=IBM+Plex+Mono:wght@400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body data-ch="4">
+<header id="top"></header>
+<main>
+  <section class="hero">
+    <h1>Position and long context</h1>
+    <p class="lede">Attention treats its input as an unordered bag of tokens. This chapter explains how models are told the order of words, why the usual method strains at long distances, and what SmolLM3 did about it.</p>
+  </section>
+
+  <h2>The problem: attention has no sense of order</h2>
+  <p>Attention compares every token with every other token at once. Nothing in that comparison says which token came first. Without extra information, the playbook notes, "Adam beats Muon" and "Muon beats Adam" look alike.</p>
+  <p>Early transformers added a learned vector for each <b>absolute position</b> (1st, 2nd, 3rd…). That fails beyond the longest sequence seen in training. Later methods encode <b>relative position</b>, the distance between two tokens, on the grounds that being three words apart matters more than being at positions 5 and 8.</p>
+
+  <h2>RoPE: position as rotation</h2>
+  <p><b>RoPE</b> (rotary position embedding) is the method most current models use. It takes the query and key vectors from chapter 3 and splits each into pairs of numbers. Each pair is a point on a plane, and RoPE rotates that point by an angle that grows with the token's position:</p>
+  <div class="eq">angle = position × base<sup>−k / (d/2)</sup><small>k is the index of the pair, d the size of the vector, and base a constant such as 10,000.</small></div>
+  <p>Pair 0 turns a full radian per token. Later pairs turn more slowly, like the hands of a clock with many hands. The fast pairs separate neighboring tokens; the slow pairs separate distant ones.</p>
+  <div id="dials"></div>
+  <div class="note caveat"><b>A slip in the source</b>A comment in the playbook's code sample says small k gives slow oscillations. The formula, and the playbook's own worked example (pair 0 at position 3 turns 3 radians, about 172°), say the opposite: small k is fast. This page follows the formula.</div>
+  <p>Seen along the sequence, each pair traces a spiral. Drag the scene to look down the axis and the spiral becomes the dial above.</p>
+  <div id="helix"></div>
+
+  <h3>Why rotation encodes distance</h3>
+  <p>Attention scores come from comparing a query with a key. When both have been rotated, the comparison depends only on the <i>difference</i> of their angles, which is the distance between the two tokens times the pair's speed. Move both tokens along the sequence by the same amount and nothing changes.</p>
+  <div id="rel"></div>
+
+  <h2>Stretching RoPE to long context</h2>
+  <p>Most pretraining uses short sequences of 2,000 to 4,000 tokens. Long sequences cost more, long documents are scarce, and research cited by the playbook suggests they can hurt short-context quality. The context is extended near the end of training.</p>
+  <p>The trouble is that angles keep growing with position. At distances the model never saw, the scores for far-away tokens fade or scramble. The standard fix is to <b>raise the base</b>, which slows every dial so that long distances fall back into a familiar range of angles. This is called ABF (adjusted base frequency). YaRN is a refinement that rescales the fast and slow pairs by different amounts.</p>
+  <div id="decay"></div>
+  <table>
+    <tr><th>Model</th><th class="n">Base</th><th>Context</th></tr>
+    <tr><td>SmolLM3 ablations</td><td class="n">50,000</td><td>4k</td></tr>
+    <tr><td>SmolLM3, first extension</td><td class="n">2,000,000</td><td>4k → 32k</td></tr>
+    <tr><td>SmolLM3, second extension</td><td class="n">5,000,000</td><td>32k → 64k</td></tr>
+    <tr><td>Qwen3</td><td class="n">10,000 → 1,000,000</td><td>4k → 32k, then YaRN to 131k at inference</td></tr>
+  </table>
+  <p>The playbook reports that pushing SmolLM3's base to 10 million hurt its math score (GSM8K), and says there is no consensus on the best values. They have to be found by experiment.</p>
+
+  <h2>NoPE: leaving position out</h2>
+  <p>A causal mask already leaks some order: a token that can see five others must be sixth. <b>NoPE</b> (no positional encoding) relies on that alone. Such models generalize better to lengths beyond training but are weaker on short-context reasoning and knowledge tasks.</p>
+  <p>The hybrid <b>RNoPE</b> alternates the two. RoPE layers supply precise local order; NoPE layers retrieve information across long distances without any angle to go stale. Llama 4, Command A and SmolLM3 use it. The playbook, like most people, calls it NoPE.</p>
+  <div id="rnope"></div>
+  <p><b>Partial RoPE</b> is the same idea inside a layer: rotate only some of the pairs. Every model that uses the MLA attention from chapter 3 needs it, because full rotation would undo MLA's caching trick.</p>
+
+  <h2>Limiting who attends to whom</h2>
+  <p>A second family of methods leaves positions alone and restricts the mask instead. The example below follows the playbook: a model trained on windows of 8 tokens is given 16.</p>
+  <div id="scope"></div>
+  <ul>
+    <li><b>Chunked attention</b>: tokens attend only inside their own block. Llama 4 uses 8,192-token chunks in its RoPE layers, while its NoPE layers still see everything.</li>
+    <li><b>Sliding window</b>: each token sees the most recent N tokens. Popularized by Mistral 7B; Gemma 3 alternates it with full attention.</li>
+    <li><b>Attention sinks</b>: models put a lot of attention on the first few tokens regardless of content, using them as an anchor. Keeping those few tokens alongside a sliding window preserves most of the quality.</li>
+    <li><b>Dual chunk attention</b>, not drawn here, remaps positions across chunks so that every relative distance stays within the trained range. It lets Qwen2.5 reach a million tokens without training on them.</li>
+  </ul>
+
+  <h2>Three stability techniques, and what SmolLM3 did</h2>
+  <p>Large runs sometimes show sudden jumps in the loss. The playbook tested three architectural precautions on the 1B baseline.</p>
+  <table>
+    <tr><th>Technique</th><th>What it does</th><th>Ablation result</th><th>In SmolLM3?</th></tr>
+    <tr><td><b>Z-loss</b></td><td>Penalizes the output scores for growing very large.</td><td>No effect on loss or benchmarks.</td><td><span class="no">No.</span> Their implementation was slow.</td></tr>
+    <tr><td><b>No weight decay on embeddings</b></td><td>Stops the embedding vectors from being shrunk during training, which can inflate gradients in early layers.</td><td>Nearly identical curves.</td><td><span class="ok">Yes.</span></td></tr>
+    <tr><td><b>QK-norm</b></td><td>Normalizes queries and keys before comparing them.</td><td>Not run; other work found it harms long-context retrieval.</td><td><span class="no">No.</span></td></tr>
+  </table>
+  <p>The final combination, NoPE with intra-document masking and no weight decay on embeddings, was also tested together to check that the three did not interfere. Results matched the baseline, so all three went into SmolLM3.</p>
+</main>
+<footer id="foot"></footer>
+<script src="assets/core.js"></script>
+<script src="assets/ch04.js"></script>
+</body>
+</html>

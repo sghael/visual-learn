@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Smol Training Playbook · Visual Learn</title>
+<meta name="description" content="Ten interactive chapters that explain the ideas in Hugging Face's Smol Training Playbook: attention, positional encoding, optimizers, data mixtures, debugging at scale, post-training and GPU infrastructure.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%231c1b18'/%3E%3Cpath d='M18 20l14 26 14-26' fill='none' stroke='%23fcfbf7' stroke-width='6'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=Source+Sans+3:wght@400;500;600&family=IBM+Plex+Mono:wght@400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body data-ch="0">
+<header id="top"></header>
+<main>
+  <section class="hero">
+    <h1>How a 3-billion-parameter language model actually gets built</h1>
+    <p class="lede">In 2025 a Hugging Face team trained SmolLM3, a small multilingual model that can reason step by step, and wrote down everything: the decisions, the experiments, the bugs and the restart. This site turns that write-up into ten chapters you can play with.</p>
+  </section>
+
+  <div class="tiles">
+    <div class="tile"><b>3B</b><span>parameters, the numbers the model learns</span></div>
+    <div class="tile"><b>11T</b><span>tokens of training text (11 trillion)</span></div>
+    <div class="tile"><b>384</b><span>NVIDIA H100 GPUs for about a month</span></div>
+    <div class="tile"><b>100+</b><span>small experiments run before and during</span></div>
+    <div class="tile"><b>1</b><span>full restart, after 1T tokens</span></div>
+  </div>
+
+  <h2>What you need to know first</h2>
+  <p>A <b>large language model</b> (LLM) is a program that predicts the next piece of text. Text is cut into <b>tokens</b>, which are words or word fragments. The model holds billions of adjustable numbers called <b>parameters</b>. <b>Training</b> shows it text and nudges the parameters so its predictions improve. <b>Pretraining</b> is the long first phase on raw text. <b>Post-training</b> is the shorter second phase that turns the text predictor into an assistant that follows instructions.</p>
+  <p>The playbook's main argument is that none of the individual techniques is the hard part. The hard part is deciding what to build, testing each choice with small cheap experiments called <b>ablations</b>, and noticing quickly when something breaks at full scale.</p>
+
+  <h2>The run at a glance</h2>
+  <p>Select a point on the track to see what happened there and which chapter explains it.</p>
+  <div id="timeline"></div>
+
+  <h2>Chapters</h2>
+  <ul class="cards" id="cards"></ul>
+
+  <h2>How to read this</h2>
+  <p>Each chapter stands alone, so skip to what interests you. Every figure carries a tag that says where its numbers come from. Most compute a formula or plot numbers reported in the playbook. Figures tagged <b>Simulated</b> are toy models that show how a mechanism behaves; the playbook's own training curves are not reproduced here. Figures marked 3D rotate when dragged, or with the arrow keys once selected.</p>
+  <p>The original is long (the authors suggest two to four days of reading) and has much more detail, code and references. <a href="https://huggingface.co/spaces/HuggingFaceTB/smol-training-playbook">Read the full playbook here.</a></p>
+</main>
+<footer id="foot"></footer>
+<script src="assets/core.js"></script>
+<script src="assets/ch00.js"></script>
+</body>
+</html>

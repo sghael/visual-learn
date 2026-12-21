@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>1. The training compass · Smol Training Playbook · Visual Learn</title>
+<meta name="description" content="Whether to train a language model at all, and which goals lead to which design decisions.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%231c1b18'/%3E%3Cpath d='M18 20l14 26 14-26' fill='none' stroke='%23fcfbf7' stroke-width='6'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=Source+Sans+3:wght@400;500;600&family=IBM+Plex+Mono:wght@400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body data-ch="1">
+<header id="top"></header>
+<main>
+  <section class="hero">
+    <h1>The training compass: why, what, how</h1>
+    <p class="lede">Before any GPU is switched on, the playbook asks a question most teams skip: should this model be trained at all?</p>
+  </section>
+
+  <h2>Why: the question nobody wants to answer</h2>
+  <p>The playbook argues that many failed projects did not fail on hyperparameters or code. They failed because the team trained a model nobody needed. A typical start is "we have 100 GPUs for three months", followed by an arbitrary model size and whatever data is at hand. The result is often a model that goes unused.</p>
+  <p>The first test is cheap. Take a strong open model such as Qwen3 or Gemma 3 and spend a few days trying to reach your goal by <b>prompting</b> it (writing better instructions), giving it tools, or <b>fine-tuning</b> it (continuing its training on your own data). Only if that fails does training from scratch enter the picture.</p>
+  <div id="decide"></div>
+  <p>The playbook accepts three reasons to pretrain:</p>
+  <table>
+    <tr><th>Reason</th><th>What it looks like</th><th>Examples from the playbook</th></tr>
+    <tr><td><b>Research</b></td><td>A clearly stated question that only training can answer.</td><td>Does a new optimizer scale past 10B parameters? Can reinforcement learning alone produce reasoning? Can a model train only on openly licensed data?</td></tr>
+    <tr><td><b>Production</b></td><td>Existing models cannot meet a hard constraint.</td><td>A DNA model with its own vocabulary; a model that must run on a drone or custom chips; a regulated industry that must know exactly what data went in.</td></tr>
+    <tr><td><b>Strategic open source</b></td><td>A concrete gap in what is openly available.</td><td>"The best 3B model for on-device use." "The first small model with a 1M-token context window."</td></tr>
+  </table>
+  <div class="note"><b>Rule of thumb</b>Fine-tuning an existing model on 1 trillion tokens is cheaper than training a new one on more than 10 trillion. The authors note that at that size people start calling it "mid-training".</div>
+
+  <h2>What: goals become decisions</h2>
+  <p>Once the "why" is clear, most technical choices follow from it. The playbook splits the work into <b>planning</b> (mapping constraints to specifications) and <b>validation</b> (testing the uncertain choices with experiments, the subject of the next chapter). Pick some goals below to see which decisions they force.</p>
+  <div id="goals"></div>
+  <p>SmolLM3's own answers were: a model for phones and laptops, competitive in six languages, good at math and code, with a long context, built in about three months. That produced a <b>dense</b> 3-billion-parameter model. Dense means every parameter is used for every token, in contrast to the sparse and hybrid designs covered in chapter 5.</p>
+
+  <h2>How: speed and data are the superpowers</h2>
+  <p>The playbook names two things that separate strong teams from the rest. The first is <b>iteration speed</b>: a team that ships a model every quarter learns four times a year, while a team that ships once a year learns once. The second is <b>data curation</b>: the best teams are described as obsessed with data quality more than with architecture.</p>
+  <div id="speed"></div>
+  <p>On team size, the playbook says two or three people with enough compute can pretrain a Llama 3 class model. Each extra area, such as multimodality, multilingual data or post-training, needs a few more. Its advice is to start with a small well-equipped team and release something every two to three months.</p>
+
+  <h2>Where SmolLM3 came from</h2>
+  <p>The Hugging Face team had trained models for several years before this run: BLOOM (175B parameters, an open alternative to GPT-3), StarCoder and StarCoder2 for code, then the SmolLM family. SmolLM (135M, 360M and 1.7B parameters) was built on the FineWeb-Edu dataset. SmolLM2 improved the data and trained longer. SmolLM3 scaled to 3B and added three things its predecessors lacked: several languages, very long context and a switchable reasoning mode.</p>
+</main>
+<footer id="foot"></footer>
+<script src="assets/core.js"></script>
+<script src="assets/ch01.js"></script>
+</body>
+</html>

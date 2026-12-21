@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3. Attention and embeddings · Smol Training Playbook · Visual Learn</title>
+<meta name="description" content="How attention works, what its key-value cache costs, and how head sharing and tied embeddings save memory.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%231c1b18'/%3E%3Cpath d='M18 20l14 26 14-26' fill='none' stroke='%23fcfbf7' stroke-width='6'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=Source+Sans+3:wght@400;500;600&family=IBM+Plex+Mono:wght@400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body data-ch="3">
+<header id="top"></header>
+<main>
+  <section class="hero">
+    <h1>Attention and embeddings</h1>
+    <p class="lede">Every current language model is a transformer from 2017 with a handful of refinements. This chapter covers three that SmolLM3 tested: how attention heads share memory, which tokens may look at which, and whether the input and output tables can be one table.</p>
+  </section>
+
+  <h2>Attention in one picture</h2>
+  <p>A language model reads text as <b>tokens</b>, pieces of words. <b>Attention</b> is the step where each token gathers information from the tokens before it. Each token issues a <b>query</b> ("what am I looking for?"). Every earlier token offers a <b>key</b> ("what do I contain?") and a <b>value</b> (the information handed over on a match). The better a query matches a key, the more of that token's value flows in.</p>
+  <div id="attn"></div>
+  <p>A model runs many of these lookups side by side. Each one is an attention <b>head</b>, and each layer has dozens. The original design, <b>multi-head attention</b> (MHA), gives every head its own queries, keys and values.</p>
+
+  <h2>The KV cache: where memory goes at inference</h2>
+  <p>When a model generates text, the keys and values of earlier tokens do not change, so they are stored and reused. This store is the <b>KV cache</b>. Its size is easy to compute:</p>
+  <div class="eq">cache bytes = 2 × bytes per number × tokens × layers × heads × head size<small>The leading 2 is there because both keys and values are stored.</small></div>
+  <p>With separate keys and values for all 64 heads, Llama 3 70B would need 20 GiB at 8,192 tokens. The released model shares them between heads, the second design below, and needs 2.5 GiB. The cache grows in step with context length, and context windows have grown from thousands of tokens to millions. Three designs shrink it:</p>
+  <ul>
+    <li><b>Multi-query attention (MQA)</b>: all heads share one set of keys and values.</li>
+    <li><b>Grouped-query attention (GQA)</b>: heads share in groups, for example four query heads per key/value head.</li>
+    <li><b>Multi-head latent attention (MLA)</b>, from DeepSeek-V2: store one small compressed vector per token and expand it into keys and values when needed. The stored size is 4.5 × head size per layer, equivalent to GQA with 2.25 key/value heads.</li>
+  </ul>
+  <div id="kv3d"></div>
+
+  <h2>How much sharing is too much?</h2>
+  <p>Sharing saves memory, but each shared set of keys and values is one fewer independent view of the context. The playbook trained six variants of its 1B baseline, each with 32 query heads, and adjusted the layer count so all had about 1.2 billion parameters.</p>
+  <div id="heads"></div>
+  <div class="note caveat"><b>A naming wrinkle in the source</b>The playbook's configuration file lists 8 key/value heads for the baseline, while its results table labels the 4-head row "our baseline". It also says SmolLM3 used "GQA with 4 groups". The finding does not depend on this: anything from 4 to 16 key/value heads matched full multi-head attention.</div>
+
+  <h2>Document masking: who may look at whom</h2>
+  <p>Training sequences have a fixed length, 4,096 tokens for SmolLM3, but documents do not. More than 80% of documents in the datasets used here are shorter than 2,000 tokens. So documents are shuffled, joined end to end with an end-of-sequence marker, and cut into fixed-length chunks. This is called <b>packing</b>.</p>
+  <p>The standard <b>causal mask</b> lets each token attend to every earlier token in the chunk. With packing, a line of Python can then attend to the granola recipe that happened to precede it. <b>Intra-document masking</b> restricts each token to earlier tokens of its own document.</p>
+  <div id="mask"></div>
+  <p>In the 1B ablation, the two masks gave identical loss curves and nearly identical scores at 4k context. SmolLM3 used intra-document masking anyway, for the whole run, because it matters when sequences get long. Meta reported the same for Llama 3: little effect in short-context training, clear benefit when extending the context.</p>
+
+  <h2>Tied embeddings</h2>
+  <p>A model has two tables the size of its vocabulary. The <b>input embedding</b> turns each token into a vector. The <b>output layer</b> turns the final vector back into a score for every token. <b>Tying</b> them means using one table for both jobs.</p>
+  <p>For a small model with a large vocabulary this saves a great deal. Untied embeddings are 13% of an 8B Llama and 3% of the 70B model, which is why large models do not bother. For the 1.2B ablation model, untying would add 260 million parameters.</p>
+  <div id="tied"></div>
+  <p>The comparison says that, for the same parameter budget, extra depth is worth more than a second embedding table. SmolLM3 kept tied embeddings.</p>
+
+  <h2>What SmolLM3 chose</h2>
+  <table>
+    <tr><th>Choice</th><th>Decision</th><th>Evidence</th></tr>
+    <tr><td>Attention</td><td>Grouped-query attention</td><td>Matches multi-head attention with a smaller cache</td></tr>
+    <tr><td>Masking</td><td>Intra-document</td><td>No cost at 4k; needed for the 64k extension</td></tr>
+    <tr><td>Embeddings</td><td>Tied</td><td>Matches a model with 18% more parameters</td></tr>
+  </table>
+</main>
+<footer id="foot"></footer>
+<script src="assets/core.js"></script>
+<script src="assets/ch03.js"></script>
+</body>
+</html>

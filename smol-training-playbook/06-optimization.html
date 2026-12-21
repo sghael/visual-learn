@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>6. Optimizers and hyperparameters · Smol Training Playbook · Visual Learn</title>
+<meta name="description" content="Optimizers, learning-rate schedules, batch size and scaling laws for language-model training."><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%231c1b18'/%3E%3Cpath d='M18 20l14 26 14-26' fill='none' stroke='%23fcfbf7' stroke-width='6'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=Source+Sans+3:wght@400;500;600&family=IBM+Plex+Mono:wght@400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/site.css"></head>
+<body data-ch="6"><header id="top"></header><main>
+<section class="hero"><h1>Optimizers and hyperparameters</h1>
+<p class="lede">The architecture is fixed. Before training starts, four settings remain: which optimizer adjusts the weights, how large each adjustment is, how that size changes over time, and how much data each adjustment is based on.</p></section>
+
+<h2>Training is a walk downhill</h2>
+<p>Training measures how wrong the model's predictions are with a single number, the <b>loss</b>. For each weight, the <b>gradient</b> says which direction would raise the loss fastest. An <b>optimizer</b> is the rule that turns gradients into weight changes. The <b>learning rate</b> scales the size of each change.</p>
+<p>The simplest optimizer, stochastic gradient descent (SGD), steps directly against the gradient. That works badly on the terrain language models have: steep in some directions and nearly flat in others. A step small enough to be safe on the steep walls makes almost no progress along the flat floor.</p>
+
+<div id="surface"></div>
+
+<h3>AdamW, the long-standing default</h3>
+<p><b>Adam</b> keeps two running averages for every weight: the recent gradient (momentum, which smooths out zig-zags) and the recent squared gradient (which measures how steep that weight's direction is). It divides the first by the square root of the second, so steep directions get smaller steps and flat ones get larger steps. The <b>W</b> stands for <b>weight decay</b>, a steady pull of every weight toward zero, applied separately from the gradient step.</p>
+<p>Its settings have barely changed in years. The playbook notes that the same three values appear in Llama 1, 2 and 3 and in DeepSeek V1, V2 and V3:</p>
+<div class="tiles">
+<div class="tile"><b>0.9 / 0.95</b><span>β₁ and β₂, how long the two running averages remember</span></div>
+<div class="tile"><b>1.0</b><span>gradient clipping: oversized gradients are scaled down to this length</span></div>
+<div class="tile"><b>0.1</b><span>weight decay (Llama 3 405B uses 0.01)</span></div>
+</div>
+
+<h3>Muon and the alternatives</h3>
+<p>Adam treats each weight separately. <b>Muon</b> treats each weight matrix as one object. It takes the momentum for the whole matrix and replaces it with the nearest matrix whose directions all have equal strength, which the playbook describes as making the step "isotropic". In practice Muon often tolerates larger batch sizes. Kimi K2 and GLM-4.5 use it.</p>
+<div class="note"><b>Comparing optimizers is hard</b> Each optimizer needs its own tuning, and settings tuned for AdamW do not transfer. The playbook cites a study showing that many reported gains come from comparing against a poorly tuned AdamW.</div>
+<p>SmolLM3's own test: at 1B parameters and 100B tokens, a well-tuned Muon beat AdamW but was sensitive to the learning rate and prone to diverging. AdEMAMix reached a similar loss with less sensitivity. At 3B, both diverged more often, possibly because of a bug found later (chapter 8). The team chose AdamW as the most stable.</p>
+
+<h2>The learning rate</h2>
+<p>Too low, and training is slow. Too high, and updates overshoot until the loss blows up, which is called <b>divergence</b>. The playbook ran the same 1B model with four values.</p>
+<div id="lrsweep"></div>
+<p>For the 3B SmolLM3, 2e-4 converged much faster than 1e-4, and 3e-4 was only slightly better while raising the risk of instability over a long run. The team chose 2e-4.</p>
+
+<h2>Learning-rate schedules</h2>
+<p>The best learning rate changes during training. Large steps help early, when the model is far from any good solution, and hurt later. A <b>schedule</b> varies it: a short <b>warmup</b> from zero, then a decline. Most recent models warm up for a fixed number of steps, commonly 2,000.</p>
+<ul>
+<li><b>Cosine decay</b> starts declining right after warmup and follows a smooth curve to the end. Its weakness is that the curve depends on the total length, which must be fixed in advance.</li>
+<li><b>Warmup-stable-decay (WSD)</b> holds the peak rate for most of the run and declines only in the final 10–20%.</li>
+<li><b>Multi-step</b> holds the peak, then drops in a few sharp steps. DeepSeek LLM used 80% at the peak, then two steps of 10% each.</li>
+</ul>
+<div id="sched"></div>
+<p>The playbook's ablation compared cosine against WSD with 10% and 20% decay windows. Cosine was ahead while WSD was still in its flat phase. Once WSD began to decay, it caught up, and all three finished with similar scores. SmolLM3 used WSD with a 10% decay.</p>
+<div class="note caveat"><b>A fair comparison</b> A checkpoint taken from the flat part of a WSD run has not had its decay yet. To compare it with a cosine run at the same point, apply a short decay to the WSD checkpoint first.</div>
+
+<h2>Batch size</h2>
+<p>The <b>batch size</b> is how much data the model sees before each weight update. For SmolLM3 it was 2.36 million tokens. Each update uses the average gradient over the batch, and an average over more samples is less noisy.</p>
+<div class="eq">noise in the update ∝ learning rate² ÷ batch size<small>So if the batch grows by a factor k, the learning rate can grow by √k and the noise stays the same.</small></div>
+<div id="batch"></div>
+<p>Larger batches use more GPUs at once, so the run finishes sooner. Up to a point, called the <b>critical batch size</b>, the model reaches the same loss with the same total tokens. Beyond it, each token teaches less, and the same loss needs more tokens and more money.</p>
+<p>The critical batch size grows during training, so some runs use <b>batch-size warmup</b>. DeepSeek-V3 used 12.6M tokens per batch for about the first 469B tokens, then 62.9M. MiniMax-01 ended at 128M without raising the learning rate, which acts like a learning-rate decay.</p>
+<div class="note"><b>A practical test</b> Branch the run for a short window. Keep one copy at the current batch size and start another with the larger batch and rescaled learning rate. Adopt the larger batch only if the two loss curves line up.</div>
+
+<h2>How many parameters, how much data?</h2>
+<p>The compute a run needs is approximated as:</p>
+<div class="eq">C ≈ 6 × N × D<small>N is the parameter count, D the number of training tokens, C the compute in floating-point operations (FLOPs). About 6 operations per parameter per token.</small></div>
+<p>A fixed budget can buy a larger model or more data. Early <b>scaling laws</b> favored size: GPT-3 had 175B parameters and saw 300B tokens. The later Chinchilla study found the balance should lean much further toward data, and that the same model should have seen 3.7T tokens.</p>
+<p>Recent models go further than Chinchilla suggests, because scaling laws count only training cost. A smaller model trained for longer is cheaper every time it is used. This is called <b>overtraining</b>, and it is what SmolLM3 did: 3B parameters on 11T tokens, the amount that 384 GPUs could process in about a month.</p>
+<div id="scale"></div>
+<p>Scaling laws also guide hyperparameters. DeepSeek trained many small models at different compute budgets, swept learning rate and batch size for each, and fitted a trend. Two findings matter in practice. As compute grows, the best learning rate falls and the best batch size rises. And at any one budget a wide range of settings performs within a fraction of a percent of the best, so a close guess is enough.</p>
+
+<h2>What SmolLM3 used</h2>
+<div class="scroll"><table>
+<tr><th>Setting</th><th>Value</th><th>Why</th></tr>
+<tr><td>Optimizer</td><td>AdamW, β 0.9 / 0.95, weight decay 0.1, clipping 1</td><td>Most stable at 3B</td></tr>
+<tr><td>Peak learning rate</td><td>2e-4</td><td>Much faster than 1e-4; 3e-4 added risk for little gain</td></tr>
+<tr><td>Schedule</td><td>WSD, 2,000 warmup steps, 10% decay</td><td>Matches cosine and lets the run be extended</td></tr>
+<tr><td>Batch size</td><td>2.36M tokens</td><td>2M to 4M made little difference to loss; this size gave the best throughput</td></tr>
+</table></div>
+
+<h2>Rules from this chapter</h2>
+<ul class="rules">
+<li>Use published values as a starting point, then check them on your own setup.</li>
+<li>Spend exploration time where it pays. The playbook's experience is that data curation gives larger gains than optimizer tuning.</li>
+<li>Between two equally good methods, choose the more flexible and more mature one.</li>
+<li>Set a deadline for tuning. A finished model beats a perfect plan.</li>
+</ul>
+</main><footer id="foot"></footer>
+<script src="assets/core.js"></script><script src="assets/ch06.js"></script></body></html>

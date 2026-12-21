@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>5. Experts, hybrids and tokenizers · Smol Training Playbook · Visual Learn</title>
+<meta name="description" content="Mixture-of-experts layers, linear and hybrid attention, and how a tokenizer is chosen."><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%231c1b18'/%3E%3Cpath d='M18 20l14 26 14-26' fill='none' stroke='%23fcfbf7' stroke-width='6'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=Source+Sans+3:wght@400;500;600&family=IBM+Plex+Mono:wght@400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/site.css"></head>
+<body data-ch="5"><header id="top"></header><main>
+<section class="hero"><h1>Experts, hybrids and tokenizers</h1>
+<p class="lede">Chapters 3 and 4 tuned a standard transformer. This chapter covers the two larger departures from it, mixture-of-experts and hybrid models, then the component that sits in front of every model: the tokenizer.</p></section>
+
+<h2>Dense models use every weight for every token</h2>
+<p>A transformer layer has two halves. Attention moves information between tokens. The <b>feed-forward block</b> (also called the MLP) then transforms each token on its own. In chapter 2 the feed-forward blocks held about 65% of the parameters. A model where every token passes through all of them is called <b>dense</b>.</p>
+<p>The cost of a dense model grows in step with its size. The playbook's example: a 70B dense model costs about 23 times more to run than a 3B one.</p>
+
+<h2>Mixture of experts: a big model that runs a small part of itself</h2>
+<p>A <b>mixture-of-experts</b> (MoE) layer replaces the single feed-forward block with many smaller ones, called <b>experts</b>, and adds a small learned <b>router</b>. For each token, the router scores the experts and sends the token to the few with the highest scores. The rest do no work for that token.</p>
+<p>This separates two numbers that are equal in a dense model:</p>
+<ul>
+<li><b>Total parameters</b> set how much the model can learn.</li>
+<li><b>Active parameters</b>, the ones a token actually passes through, set the cost of training and the speed of inference.</li>
+</ul>
+<p>Kimi K2 has 1 trillion total parameters and uses 32 billion per token. The catch is memory: every expert must be loaded, whether a given token uses it or not.</p>
+
+<div id="router"></div>
+
+<div class="eq">sparsity = total experts ÷ experts active per token<small>The activation ratio is the inverse: active ÷ total.</small></div>
+
+<h3>How sparse should it be?</h3>
+<p>Hold the number and size of the active experts fixed and add more experts in total. The cost per token stays about the same, and capacity grows. Published results from Kimi K2 and Ant Group agree on the shape: loss improves as sparsity rises, with smaller gains each time, and sparser models benefit more from extra compute. The playbook measures this with <b>efficiency leverage</b>: how much dense-model compute it would take to match the loss an MoE design reaches.</p>
+<p>Released models have become steadily sparser. Two rows break the trend for practical reasons the playbook gives: Step-3 was tuned for specific hardware and network limits, and gpt-oss-20b must fit in the memory of a personal device, where idle experts still take space.</p>
+
+<div id="sparsity"></div>
+
+<h3>Three more design choices</h3>
+<div class="scroll"><table>
+<tr><th>Choice</th><th>What it means</th><th>What the playbook reports</th></tr>
+<tr><td><b>Granularity</b></td><td>Many small experts or a few large ones. Defined as 2 × model width ÷ expert width, so a higher value means smaller experts.</td><td>Helps above a value of about 2, then flattens. Mixtral is 0.57; DeepSeek-V3 and Kimi K2 are 7.0; Qwen3-Next is 8.0. Not the main driver of loss.</td></tr>
+<tr><td><b>Shared experts</b></td><td>Experts that every token passes through. They absorb common patterns so the routed experts can specialize.</td><td>A modest effect. The rule of thumb is to use one.</td></tr>
+<tr><td><b>Load balancing</b></td><td>Keeping traffic spread across experts.</td><td>"The critical piece." Done badly, it undermines every other choice.</td></tr>
+</table></div>
+
+<h3>Load balancing</h3>
+<p>Left alone, a router tends to favor whichever experts were slightly better at the start. They receive more tokens, improve faster, and attract still more. The rest sit idle. That wastes capacity, and in a cluster where each GPU holds different experts it also leaves most GPUs waiting. Switch balancing off in the figure above to see the collapse.</p>
+<p>The standard fix adds a penalty to the training loss:</p>
+<div class="eq">L<sub>balance</sub> = α · Σ<sub>i</sub> f<sub>i</sub> · P<sub>i</sub><small>f<sub>i</sub> is the fraction of tokens sent to expert i. P<sub>i</sub> is the total probability the router gave it. α sets the strength.</small></div>
+<p>The penalty is smallest when every expert gets an equal share. Both terms are needed: f measures the real traffic, and P is smooth, so gradients can flow through it. If α is too small the router is not guided enough. If it is too large, even traffic becomes more important than predicting text well.</p>
+<p>DeepSeek-V3 balances without a loss term. It adds a bias to each expert's score and nudges that bias down by a constant when the expert is overloaded, up when it is underused.</p>
+<div class="note"><b>Count across the whole batch</b> The Qwen team found that computing f and P on each worker's small local batch hurts both specialization and model quality when a local batch is not varied enough. Aggregating the statistics across all workers avoids this.</div>
+
+<h2>Hybrid models: attention that scales linearly</h2>
+<p>Standard attention compares every token with every earlier token. Generating T tokens with vectors of width d costs on the order of T² × d operations, which becomes the limiting factor at very long contexts.</p>
+<p><b>Linear attention</b> removes the softmax (the step that turns scores into percentages) and reorders the arithmetic. Instead of keeping every past key and value, the model keeps one running summary, a d × d matrix called the <b>state</b>, and adds each new token to it:</p>
+<div class="eq">S<sub>t</sub> = S<sub>t−1</sub> + v<sub>t</sub> k<sub>t</sub><sup>⊤</sup> &nbsp;&nbsp; then &nbsp;&nbsp; output<sub>t</sub> = S<sub>t</sub> q<sub>t</sub><small>Each step costs about d² operations regardless of how long the context is, so T tokens cost T × d².</small></div>
+<div class="note caveat"><b>Source note</b> The playbook writes the state both as a sum of k v<sup>⊤</sup> and as a sum of v k<sup>⊤</sup> in the same derivation. The two are transposes of each other. This page uses v k<sup>⊤</sup>, the form that makes the output equation work.</div>
+
+<div id="linear"></div>
+
+<p>Removing the softmax also removes its stabilizing effect, so practical versions add normalization. Most also add a <b>gate</b> that lets the state forget: S<sub>t</sub> = G<sub>t</sub> ⊙ S<sub>t−1</sub> + v<sub>t</sub> k<sub>t</sub><sup>⊤</sup>. Mamba-2, Lightning Attention and gated DeltaNet differ mainly in how the gate is computed. A fixed-size state cannot hold everything, which is one explanation offered for why pure state-space models trail on some tasks. A <b>hybrid</b> model therefore mixes these layers with ordinary attention layers.</p>
+<div class="note"><b>Evidence is mixed</b> Qwen3-Next reports faster training, faster long-context inference and better benchmark scores from its hybrid design. MiniMax dropped linear attention for its M2 model after finding "clear deficits in complex, multi-hop reasoning tasks" at larger scale, plus numerical-precision problems during reinforcement learning. Results at small scale did not carry over.</div>
+
+<h2>Choosing between dense, MoE and hybrid</h2>
+<p>The playbook reduces the choice to where the model will run, what your team has built before, and how much time you have to explore.</p>
+<div id="choose"></div>
+
+<div class="scroll"><table>
+<tr><th>Family</th><th>Strengths</th><th>Costs</th><th>Reference models</th></tr>
+<tr><td><b>Dense</b></td><td>Widely supported, well understood, stable to train</td><td>Compute grows in step with size</td><td>Llama 3.1 and 3.2, Qwen3, Gemma 3, SmolLM</td></tr>
+<tr><td><b>MoE</b></td><td>Better quality per unit of compute</td><td>All experts must fit in memory; harder to train and distribute</td><td>Qwen3 MoE, gpt-oss, Kimi K2, DeepSeek-V3</td></tr>
+<tr><td><b>Hybrid</b></td><td>Cheaper very long contexts</td><td>Fewer proven recipes, limited tool support</td><td>Zamba2, Falcon-H1; with MoE: Qwen3-Next, MiniMax-01</td></tr>
+</table></div>
+
+<h2>The tokenizer</h2>
+<p>A model never sees text. A <b>tokenizer</b> first cuts text into pieces called <b>tokens</b> and replaces each with a number. Its <b>vocabulary</b> is the fixed list of pieces it knows. The dominant method, byte-pair encoding, builds that list by repeatedly merging the most frequent adjacent pairs in a sample of text, so common words become single tokens and rare words are spelled out from fragments.</p>
+<p>Three questions shape the choice: which languages, which domains (math and code need careful handling of digits), and what data mixture the model will train on.</p>
+<h3>Vocabulary size</h3>
+<p>A larger vocabulary compresses text into fewer tokens, with shrinking returns. It also enlarges the embedding table, which has vocabulary × width parameters. The playbook's guidance: about 50k entries is enough for English alone, multilingual models usually need 100k or more, and the size should be a multiple of 128 (50,304 instead of 50,000) because GPUs handle such dimensions more efficiently.</p>
+<h3>Measuring a tokenizer</h3>
+<p>Looking at a few examples is not enough. The playbook uses two numbers, both computed over words:</p>
+<ul>
+<li><b>Fertility</b>: the average number of tokens per word. Lower means shorter sequences, so faster training and inference.</li>
+<li><b>Proportion of continued words</b>: the share of words split into two or more tokens. Lower means fewer fragmented words.</li>
+</ul>
+<div id="tok"></div>
+<p>Gemma 3's tokenizer does well across languages, helped by a 262k vocabulary, about twice Llama 3's 128k. Qwen3's is best on Chinese. Mistral Small's is best on Arabic and weakest on English and Chinese. SmolLM3 used Llama 3's: competitive on its six target languages, with a vocabulary small enough not to bloat a 3B model with embedding weights.</p>
+<div class="note"><b>Digits</b> Most modern tokenizers split numbers into single digits, so "123" becomes "1", "2", "3". A model can then learn arithmetic as a procedure over digits. If "342792" were one token, the model would have to memorize facts about it.</div>
+<p>Use an existing tokenizer when it covers your languages and domains. Train your own for low-resource languages or an unusual mixture, on a sample that resembles the final training data.</p>
+
+<h2>What SmolLM3 chose</h2>
+<div class="tiles">
+<div class="tile"><b>Dense</b><span>architecture. On-device memory rules out MoE; a three-month timeline rules out hybrid.</span></div>
+<div class="tile"><b>3B</b><span>parameters, in the deeper Qwen2.5-3B layout. Three layouts tested gave nearly identical results.</span></div>
+<div class="tile"><b>128k</b><span>vocabulary, from the Llama 3.2 tokenizer.</span></div>
+<div class="tile"><b>4 groups</b><span>for grouped-query attention, reconfirmed at 3B on 100B tokens.</span></div>
+</div>
+<p>Each change was tested alone against a 3B baseline trained on 100B tokens, then folded into the baseline before testing the next, in this order: tied embeddings, GQA, document masking, NoPE, no weight decay on embeddings.</p>
+
+<h2>Rules from this chapter</h2>
+<ul class="rules">
+<li>Let the deployment target decide the architecture. Memory-bound devices favor dense models.</li>
+<li>Adopt advances with clear, validated benefits, and resist chasing every paper.</li>
+<li>Validate every change with an ablation, one at a time, before combining them.</li>
+<li>Re-run key ablations at the target size when you can. Scale changes results.</li>
+<li>Measure tokenizer fertility on your own languages and domains.</li>
+</ul>
+</main><footer id="foot"></footer>
+<script src="assets/core.js"></script><script src="assets/ch05.js"></script></body></html>
