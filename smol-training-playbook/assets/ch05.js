@@ -53,6 +53,7 @@
         S.text(ctx, 'shared', 40, top + gh / 2 + 34, { align: 'center', size: 11 });
       }
       var idle = 0, hov = -1;
+      L.spots = cnt.map(function (x, k) { return C(k); }); L.spotCols = cols;
       for (i = 0; i < n; i++) {
         var c = C(i), g = Math.max(1, cs * 0.12), a = cnt[i] / mx;
         if (cnt[i] / sum < 0.2 / n) idle++;
@@ -152,6 +153,7 @@
       var A = S.axes(ctx, b, { x0: 0, x1: 7, y0: 0, y1: pc ? 80 : 2.5, xt: [], yt: pc ? [0, 20, 40, 60, 80] : [0, 0.5, 1, 1.5, 2, 2.5], yf: function (v) { return pc ? v + '%' : S.num(v, 1); }, yl: pc ? 'words split into two or more tokens' : 'tokens per word' });
       var gw = b.w / 7, bw = Math.min(22, (gw - 10) / 4 - 2), hg = -1;
       if (L.mouse && L.mouse.x >= b.x && L.mouse.x < b.x + b.w) hg = Math.floor((L.mouse.x - b.x) / gw);
+      L.spots = D.map(function (d, g) { return [b.x + gw * (g + 0.5), b.y + b.h / 2]; });
       D.forEach(function (d, g) {
         var x0 = b.x + gw * g + (gw - 4 * (bw + 2)) / 2;
         if (g === hg) { ctx.fillStyle = S.rgba(t.ink, 0.05); ctx.fillRect(b.x + gw * g, b.y, gw, b.h); }

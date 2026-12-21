@@ -80,7 +80,8 @@
         S.path(ctx, pts, t.c[i], 2.2);
       });
       var ly = [];
-      ends.forEach(function (e, i) { var y = e[1]; ly.forEach(function (p) { if (Math.abs(p - y) < 14) y = p + 14; }); ly.push(y); S.dot(ctx, e[0], e[1], 3.5, t.c[i]); S.text(ctx, 'LR ' + D[i][0], e[0] + 9, y, { size: 12, col: t.ink, bold: true }); if (L.mouse && Math.abs(L.mouse.y - e[1]) < 16) hv = i; });
+      ends.forEach(function (e, i) { var y = e[1]; ly.forEach(function (p) { if (Math.abs(p - y) < 14) y = p + 14; }); ly.push(y); S.dot(ctx, e[0], e[1], 3.5, t.c[i]); S.text(ctx, 'LR ' + D[i][0], e[0] + 9, y, { size: 12, col: t.ink, bold: true }); if (L.mouse && Math.abs(L.mouse.y - y) < 7) hv = i; });
+      L.spots = ly.map(function (y) { return [b.x + b.w, y]; });
       if (hv >= 0 && L.mouse.x > b.x) S.tip(ctx, w, h, L.mouse.x, L.mouse.y, ['Learning rate ' + D[hv][0], D[hv][1]]);
     };
     L.out('<table><tr><th>Learning rate</th><th>Playbook result</th></tr>' + D.map(function (d, i) { return '<tr><td><b>' + d[0] + '</b></td><td>' + (i === 3 ? '<span class="no">' : (i === 0 ? '<span class="meh">' : '<span class="ok">')) + d[1] + '.</span></td></tr>'; }).join('') + '</table>');
@@ -128,22 +129,25 @@
 
   /* ---- batch noise ---- */
   (function () {
-    var L = S.lab('batch', { title: 'Bigger batches give steadier updates', sim: true, height: 320, caption: 'Each dot is where one weight update would land, starting from the center cross, for a different random batch. The arrow is the update the full dataset would give at the starting learning rate. The cloud is a simulation of the variance formula above, not a real model.' });
+    var L = S.lab('batch', { title: 'Bigger batches give steadier updates', sim: true, height: 320, caption: 'Each dot is where one weight update would land, starting from the cross, for a different random batch. The arrow is the update the full dataset would give at the learning rate in use. The cloud is a simulation of the variance formula above, not a real model.' });
     if (!L) return;
     L.slider('k', 'Batch size', 0, 6, 1, 0, function (v) { return Math.pow(2, v) + '× the starting size'; })
       .toggle('re', 'Rescale the learning rate by √k', false);
     L.draw = function (ctx, w, h, s) {
       var t = S.t(), k = Math.pow(2, s.k), lr = s.re ? Math.sqrt(k) : 1, r = S.rng(11), i;
-      var cx = w * 0.3, cy = h * 0.6, u = Math.min(w, h * 1.6) * 0.11, sd = 1.15;
+      /* one unit u for every setting, chosen so the longest step (8x) and its cloud still fit */
+      var sd = 1.15, u = Math.min((w - 20) / 22.3, (h - 50) / 14.5), cx = 12 + 2 * u, cy = h - 24 - 2.6 * u;
       var tx = cx + 2.1 * u * lr, ty = cy - 1.05 * u * lr;
-      for (i = 1; i <= 3; i++) { ctx.beginPath(); ctx.arc(cx + 2.1 * u, cy - 1.05 * u, i * sd * u * 0.9, 0, 6.2832); ctx.strokeStyle = S.rgba(t.mut, 0.16); ctx.lineWidth = 1; ctx.stroke(); }
+      [[cx + 2.1 * u, cy - 1.05 * u], [tx, ty]].forEach(function (c) {
+        for (i = 1; i <= 3; i++) { ctx.beginPath(); ctx.arc(c[0], c[1], i * sd * u * 0.9, 0, 6.2832); ctx.strokeStyle = S.rgba(t.mut, 0.3); ctx.lineWidth = 1; ctx.stroke(); }
+      });
       for (i = 0; i < 220; i++) {
         var gx = S.gauss(r) * sd * lr / Math.sqrt(k), gy = S.gauss(r) * sd * lr / Math.sqrt(k);
-        S.dot(ctx, S.clamp(tx + gx * u, 4, w - 4), S.clamp(ty + gy * u, 4, h - 4), 2.4, S.rgba(t.c[0], 0.55));
+        S.dot(ctx, tx + gx * u, ty + gy * u, 2, S.rgba(t.c[0], 0.55));
       }
       S.path(ctx, [[cx - 7, cy], [cx + 7, cy]], t.ink, 2); S.path(ctx, [[cx, cy - 7], [cx, cy + 7]], t.ink, 2);
-      S.path(ctx, [[cx, cy], [tx, ty]], t.c[1], 2.5); S.dot(ctx, tx, ty, 5, t.c[1], t.panel);
-      S.text(ctx, 'start', cx, cy + 20, { align: 'center', size: 11.5, col: t.ink });
+      S.path(ctx, [[cx, cy], [tx, ty]], t.c[1], 2.5); S.dot(ctx, tx, ty, 4, t.c[1], t.panel);
+      S.text(ctx, 'start', Math.max(cx, 20), cy + 16, { align: 'center', size: 11.5, col: t.ink });
       S.text(ctx, w < 520 ? 'gray rings: starting spread' : 'gray rings: spread at the starting batch size', 12, 16, { size: 11.5 });
       var spread = lr / Math.sqrt(k);
       L.kv([[k + '×', 'batch size'], [S.num(lr, 2) + '×', 'learning rate'], [S.num(lr, 2) + '×', 'distance per update'], [S.num(spread, 2) + '×', 'spread of the updates']],
@@ -153,21 +157,22 @@
 
   /* ---- params vs tokens ---- */
   (function () {
-    var L = S.lab('scale', { title: 'Model size against training data', tag: 'Playbook data', height: 420, caption: 'Each dot is a model from the playbook\'s tables. Dashed lines join combinations with the same compute, from C ≈ 6 × N × D. Both axes are logarithmic. Hover or tap a dot for details.' });
+    var L = S.lab('scale', { title: 'Model size against training data', tag: 'Playbook data', height: 420, caption: 'Each dot is a model from the playbook\'s tables. N counts active parameters, the ones each token passes through; for mixture-of-experts models the total is larger and is listed with the dot. Dashed lines join combinations with the same compute, from C ≈ 6 × N × D. Both axes are logarithmic. Hover or tap a dot for details.' });
     if (!L) return;
-    var D = [['GPT-3', 175e9, 300e9, 1, 'as trained'], ['GPT-3, Chinchilla-optimal', 175e9, 3.7e12, 3, 'what the revised laws recommend'], ['SmolLM3', 3e9, 11e12, 0, 'heavily overtrained by design'], ['OLMo 2 7B', 7e9, 5e12, 2, ''], ['DeepSeek 7B', 7e9, 2e12, 2, ''], ['DeepSeek 67B', 67e9, 2e12, 2, ''], ['DeepSeek-V2', 236e9, 8.1e12, 2, 'MoE; total parameters shown'], ['MiniMax-01', 456e9, 11.4e12, 2, 'MoE; total parameters shown'], ['DeepSeek-V3', 671e9, 14.8e12, 2, 'MoE; total parameters shown'], ['Kimi K2', 1e12, 15.5e12, 2, 'MoE; total parameters shown']];
+    var D = [['GPT-3', 175e9, 300e9, 1, 'as trained'], ['GPT-3, Chinchilla-optimal', 175e9, 3.7e12, 3, 'what the revised laws recommend'], ['SmolLM3', 3e9, 11e12, 0, 'heavily overtrained by design'], ['OLMo 2 7B', 7e9, 5e12, 2, ''], ['DeepSeek 7B', 7e9, 2e12, 2, ''], ['DeepSeek 67B', 67e9, 2e12, 2, ''], ['DeepSeek-V2', 21e9, 8.1e12, 2, 'mixture of experts, 236B in total'], ['MiniMax-01', 45.9e9, 11.4e12, 2, 'mixture of experts, 456B in total'], ['DeepSeek-V3', 37e9, 14.8e12, 2, 'mixture of experts, 671B in total'], ['Kimi K2', 32e9, 15.5e12, 2, 'mixture of experts, 1T in total']];
     L.draw = function (ctx, w, h) {
       var t = S.t(), b = { x: 52, y: 30, w: w - 74, h: h - 84 };
-      var A = S.axes(ctx, b, { x0: 1e9, x1: 3e12, y0: 1e11, y1: 5e13, logx: true, logy: true, xt: [1e9, 1e10, 1e11, 1e12], yt: [1e11, 1e12, 1e13], xf: function (v) { return S.fmt(v, 0); }, yf: function (v) { return S.fmt(v, 0); }, xl: 'parameters (N)', yl: 'training tokens (D)' });
+      var A = S.axes(ctx, b, { x0: 1e9, x1: 1e12, y0: 1e11, y1: 5e13, logx: true, logy: true, xt: [1e9, 1e10, 1e11, 1e12], yt: [1e11, 1e12, 1e13], xf: function (v) { return S.fmt(v, 0); }, yf: function (v) { return S.fmt(v, 0); }, xl: 'active parameters (N)', yl: 'training tokens (D)' });
       ctx.save(); ctx.beginPath(); ctx.rect(b.x, b.y, b.w, b.h); ctx.clip();
       [1e22, 1e23, 1e24, 1e25].forEach(function (C) {
         S.path(ctx, [[A.X(1e9), A.Y(C / 6e9)], [A.X(3e12), A.Y(C / 18e12)]], S.rgba(t.mut, 0.55), 1, [4, 4]);
-        var nx = C / 1.2e12; if (nx > 1.5e12) nx = 1e12; var ny = C / 6 / nx;
+        var nx = C / 1.2e12; if (nx > 6e11) nx = 6e11; var ny = C / 6 / nx;
         S.text(ctx, '10^' + Math.round(Math.log10(C)) + (w < 520 ? '' : ' FLOPs'), A.X(nx) - 6, A.Y(ny) + 9, { size: 10.5, align: 'right' });
       });
       ctx.restore();
       var cols = [t.c[0], t.c[1], t.c[2], t.c[1]], hit = null, best = 14;
       S.path(ctx, [[A.X(175e9), A.Y(300e9)], [A.X(175e9), A.Y(3.7e12)]], t.c[1], 1.5, [2, 3]);
+      L.spots = D.map(function (d) { return [A.X(d[1]), A.Y(d[2])]; });
       D.forEach(function (d) {
         var x = A.X(d[1]), y = A.Y(d[2]);
         if (d[3] === 3) { S.dot(ctx, x, y, 6, t.panel, t.c[1]); ctx.beginPath(); ctx.arc(x, y, 5, 0, 6.2832); ctx.strokeStyle = t.c[1]; ctx.lineWidth = 2; ctx.stroke(); }
@@ -177,7 +182,7 @@
       var lab = function (d, dx, dy, al) { S.text(ctx, d[0], A.X(d[1]) + dx, A.Y(d[2]) + dy, { size: 11.5, col: t.ink, bold: d[3] === 0, align: al || 'left' }); };
       lab(D[2], 11, 0); lab(D[0], 0, 16, 'center'); lab(D[9], -9, -12, 'right');
       if (w >= 520) { lab(D[1], -10, 0, 'right'); }
-      if (hit) S.tip(ctx, w, h, A.X(hit[1]), A.Y(hit[2]), [hit[0], S.fmt(hit[1], 0) + ' parameters, ' + S.fmt(hit[2], 1) + ' tokens', S.num(hit[2] / hit[1], hit[2] / hit[1] < 10 ? 1 : 0) + ' tokens per parameter', '≈ ' + (6 * hit[1] * hit[2]).toExponential(1).replace('e+', ' × 10^') + ' FLOPs'].concat(hit[4] ? [hit[4]] : []));
+      if (hit) S.tip(ctx, w, h, A.X(hit[1]), A.Y(hit[2]), [hit[0], S.fmt(hit[1], 1) + ' active parameters, ' + S.fmt(hit[2], 1) + ' tokens', S.num(hit[2] / hit[1], hit[2] / hit[1] < 10 ? 1 : 0) + ' tokens per active parameter', '≈ ' + (6 * hit[1] * hit[2]).toExponential(1).replace('e+', ' × 10^') + ' FLOPs'].concat(hit[4] ? [hit[4]] : []));
     };
     L.out('<div class="legend"><span><i style="background:var(--s1)"></i>SmolLM3</span><span><i style="background:var(--s2)"></i>GPT-3 (hollow: Chinchilla-optimal)</span><span><i style="background:var(--s3)"></i>other recent models</span></div>' +
       '<div class="kv" style="margin-top:8px"><div><b>1.7</b><span>tokens per parameter, GPT-3</span></div><div><b>21</b><span>tokens per parameter, Chinchilla-optimal</span></div><div><b>3,667</b><span>tokens per parameter, SmolLM3</span></div></div>');

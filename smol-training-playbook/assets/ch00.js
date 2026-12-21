@@ -48,6 +48,7 @@
   var SEG = [[0, 8, 'Stage 1', 0], [8, 10, 'Stage 2', 1], [10, 11.1, 'Stage 3', 2], [11.1, 11.6, 'Long ctx', 6], [11.6, 12.1, 'SFT', 4], [12.1, 12.6, 'APO', 7]];
   L.draw = function (ctx, w, h, s) {
     var t = S.t(), x0 = 14, x1 = w - 14, X = function (v) { return x0 + (x1 - x0) * v / 12.6; }, y = 52, bh = 34;
+    L.spots = EV.map(function (e) { return [X(e.at), y + bh / 2]; });
     SEG.forEach(function (g) {
       var a = X(g[0]) + 1, b = X(g[1]) - 1;
       S.rr(ctx, a, y, b - a, bh, 5); ctx.fillStyle = t.c[g[3]]; ctx.fill();
@@ -56,15 +57,15 @@
     [0, 2, 4, 6, 8, 10].forEach(function (v) { S.text(ctx, v + 'T', X(v), y + bh + 14, { align: 'center', size: 11 }); });
     S.text(ctx, 'tokens seen in pretraining', X(5), y + bh + 32, { align: 'center', size: 11 });
     S.text(ctx, 'post-training', X(12.1), y + bh + 14, { align: 'center', size: 11 });
-    var e = EV[s.i], ex = X(e.at);
-    ctx.strokeStyle = t.ink; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(ex, y - 14); ctx.lineTo(ex, y + bh + 4); ctx.stroke();
-    S.dot(ctx, ex, y - 16, 6, t.ink, t.panel);
-    S.text(ctx, e.name, S.clamp(ex, 110, w - 110), y - 36, { align: 'center', col: t.ink, size: 13, bold: true });
     if (L.mouse && L.mouse.y > y - 6 && L.mouse.y < y + bh + 6) {
       var best = 0, bd = 1e9;
       EV.forEach(function (v, i) { var d = Math.abs(X(v.at) - L.mouse.x); if (d < bd) { bd = d; best = i; } });
       if (best !== s.i) { s.i = best; L.redraw(); }
     }
+    var e = EV[s.i], ex = X(e.at);
+    ctx.strokeStyle = t.ink; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(ex, y - 14); ctx.lineTo(ex, y + bh + 4); ctx.stroke();
+    S.dot(ctx, ex, y - 16, 6, t.ink, t.panel);
+    S.text(ctx, e.name, S.clamp(ex, 110, w - 110), y - 36, { align: 'center', col: t.ink, size: 13, bold: true });
   };
   L.update = function (s) {
     var e = EV[s.i];

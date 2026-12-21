@@ -24,7 +24,8 @@ Open `index.html` from disk, or run `pnpm serve` and open port 8000. There is no
 
 - The playbook, read in December 2026, is the source for every number unless a figure says otherwise. Results it quotes from other papers are cited as it reports them; those papers were not checked separately.
 - Each figure carries a tag naming where its numbers come from. **Simulated** marks toy models and curves drawn to match a description. They are not the playbook's measurements.
-- Where the playbook appears inconsistent, a note on the page says so. Examples are two different ablation token counts in chapter 2, swapped configuration labels in chapter 8 and the direction of the DPO β setting in chapter 9.
+- Where the playbook appears inconsistent, a note on the page says so. Examples are two different ablation token counts in chapter 2, swapped configuration labels in chapter 8, the direction of the DPO β setting in chapter 9, and mixed baselines for the FP8 peak and for utilization in chapter 10.
+- Two facts come from outside the playbook. The released Llama 3 models use 8 key/value heads ([Llama 3 paper, table 3](https://arxiv.org/html/2407.21783)). NVIDIA rates FP8 on the H100 SXM at 3,958 TFLOPs "with sparsity" ([H100 specifications](https://www.nvidia.com/en-us/data-center/h100/)); the 1,979 used in chapter 10 is half of that, because sparsity doubles the rated figure.
 - The GPU-count, roofline and Amdahl figures use rated or published limits and ignore effects such as failures and stragglers.
 
 ## Differences from the house style
@@ -40,4 +41,4 @@ Open `index.html` from disk, or run `pnpm serve` and open port 8000. There is no
 
 ## Tests
 
-Run `pnpm install --frozen-lockfile`, then `pnpm test`. The tests check every page at 1440 and 390 px, operate every control, check that nothing moves before Play and that Reset restores the resting view, and compare computed values with their formulas. `CAPTURE=<folder> pnpm test` also writes screenshots. `TEST_BASE_URL=https://sghael.github.io/visual-learn/smol-training-playbook/ pnpm test` checks the published copy.
+Run `pnpm install --frozen-lockfile`, then `pnpm test`. The tests check every page at 1440 and 390 px, operate every control, step through every inspectable item with the arrow keys, check that nothing moves before Play and that Reset restores the resting view, and compare computed values with their formulas. `CAPTURE=<folder> pnpm test` also writes screenshots. `TEST_BASE_URL=https://sghael.github.io/visual-learn/smol-training-playbook/ pnpm test` checks the published copy.

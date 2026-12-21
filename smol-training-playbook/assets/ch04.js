@@ -141,23 +141,25 @@
 
   /* ---- attention scope ---- */
   (function () {
-    var L = S.lab('scope', { title: 'Four masks for 16 tokens, trained on windows of 8', height: 400, caption: 'Rows ask, columns are read. Gold cells are pairs further apart than anything the model saw in training.' });
+    var L = S.lab('scope', { title: 'Four masks for 16 tokens, trained on windows of 8', height: 400, caption: 'Rows ask, columns are read. Gold cells are pairs further apart than anything the model saw in training. Purple cells are anchors, at any distance.' });
     if (!L) return;
     L.seg('m', 'Mask', [['full', 'Full causal'], ['chunk', 'Chunked'], ['win', 'Sliding window'], ['sink', 'Window + sinks']], 'full');
     var N = 16, T = {
-      full: 'Every earlier token is visible, so the cache holds the whole sequence, and half the pairs sit at distances never seen in training.',
+      full: 'Every earlier token is visible, so the cache holds the whole sequence. FAR of the TOTAL visible pairs sit at distances never seen in training.',
       chunk: 'Two blocks of 8. No pair is further apart than training allowed, but token 9 cannot see token 8, its direct neighbor.',
       win: 'Each token sees the last 8. Local context is always intact and the cache never exceeds 8 tokens. Anything older is forgotten.',
-      sink: 'The first 2 tokens stay visible to everyone as anchors, plus a window of 6. Same cache size as the plain window.'
+      sink: 'The first 2 tokens stay visible to everyone as anchors, plus a window of 6. Same cache size as the plain window. FAR of the TOTAL visible pairs reach an anchor from beyond the trained distance.'
     };
     L.draw = function (ctx, w, h, s) {
-      var t = S.t(), cs = Math.floor(Math.min((h - 40) / N, (w - 40) / N)), gx = Math.round((w - cs * N) / 2), gy = 22, i, j, maxRow = 0, far = 0;
+      var t = S.t(), cs = Math.floor(Math.min((h - 40) / N, (w - 40) / N)), gx = Math.round((w - cs * N) / 2), gy = 22, i, j, maxRow = 0, far = 0, seen = 0;
+      L.spots = []; L.spotCols = N;
       for (i = 0; i < N; i++) {
         var row = 0;
         for (j = 0; j < N; j++) {
           var d = i - j, sinkCell = s.m === 'sink' && j < 2 && d >= 6;
           var ok = j <= i && (s.m === 'full' || (s.m === 'chunk' && (i >> 3) === (j >> 3)) || (s.m === 'win' && d < 8) || (s.m === 'sink' && (d < 6 || j < 2)));
-          if (ok) { row++; if (d >= 8 && !sinkCell) far++; }
+          L.spots.push([gx + (j + 0.5) * cs, gy + (i + 0.5) * cs]);
+          if (ok) { row++; seen++; if (d >= 8) far++; }
           ctx.fillStyle = !ok ? t.soft : sinkCell ? t.c[6] : d >= 8 ? t.c[3] : t.c[0];
           S.rr(ctx, gx + j * cs + 1, gy + i * cs + 1, cs - 2, cs - 2, 3); ctx.fill();
         }
@@ -167,8 +169,8 @@
         var r = Math.floor((L.mouse.y - gy) / cs), c = Math.floor((L.mouse.x - gx) / cs);
         if (r >= 0 && r < N && c >= 0 && c < N) { ctx.strokeStyle = t.ink; ctx.lineWidth = 2; ctx.strokeRect(gx, gy + r * cs, cs * N, cs); S.tip(ctx, w, h, L.mouse.x, L.mouse.y, ['Token ' + r + ' asking', c > r ? 'Token ' + c + ' is in the future: never visible' : 'Token ' + c + ' is ' + (r - c) + ' back']); }
       }
-      L.out('<div class="kv"><div><b>' + maxRow + '</b><span>most tokens any row must cache</span></div><div><b>' + far + '</b><span>pairs beyond the trained distance</span></div></div><div class="verdict">' + T[s.m] + '</div>' +
-        '<div class="legend"><span><i style="background:var(--s1)"></i>visible, familiar distance</span><span><i style="background:var(--s4)"></i>visible, unfamiliar distance</span><span><i style="background:var(--s7)"></i>attention sink</span><span><i style="background:var(--soft);border:1px solid var(--line)"></i>blocked</span></div>');
+      L.out('<div class="kv"><div><b>' + maxRow + '</b><span>most tokens any row must cache</span></div><div><b>' + far + '</b><span>of ' + seen + ' visible pairs beyond the trained distance</span></div></div><div class="verdict">' + T[s.m].replace('FAR', far).replace('TOTAL', seen) + '</div>' +
+        '<div class="legend"><span><i style="background:var(--s1)"></i>visible, familiar distance</span><span><i style="background:var(--s4)"></i>visible, unfamiliar distance</span><span><i style="background:var(--s7)"></i>attention sink, any distance</span><span><i style="background:var(--soft);border:1px solid var(--line)"></i>blocked</span></div>');
     };
   })();
 })();

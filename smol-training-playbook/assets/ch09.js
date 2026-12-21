@@ -60,6 +60,7 @@
       var t = S.t(), left = w < 520 ? 16 : 190, top = 34, rh = (h - top - 34) / D.length, right = w - 50, hov = -1, mx = 40;
       S.dot(ctx, left + 6, 16, 5, t.c[0]); S.text(ctx, '% of examples', left + 16, 16, { size: 11.5 });
       S.dot(ctx, left + 116, 16, 5, t.c[1]); S.text(ctx, '% of tokens', left + 126, 16, { size: 11.5 });
+      L.spots = D.map(function (d, i) { return [left, top + (i + 0.5) * rh]; });
       D.forEach(function (d, i) {
         var y = top + i * rh, bh = Math.min(13, (rh - 22) / 2), by = w < 520 ? y + 18 : y + (rh - bh * 2 - 2) / 2;
         if (L.mouse && L.mouse.y >= y && L.mouse.y < y + rh) hov = i;
@@ -96,11 +97,13 @@
       LEN.forEach(function (v) { used += v; });
       var x0 = 16, bw = w - 32, top = 26, rh = Math.min(22, (h - top - 12) / 40), hov = null;
       S.text(ctx, 'each row is one slot in a batch; gray is padding', x0, 12, { size: 11.5 });
+      L.spots = [];
       bins.forEach(function (b, j) {
         var y = top + j * (s.pack ? Math.min(22, rh * 2.4) : rh), hh = (s.pack ? Math.min(22, rh * 2.4) : rh) - 2, x = x0;
         ctx.fillStyle = t.soft; ctx.fillRect(x0, y, bw, hh);
         b.it.forEach(function (q) {
           var sw = bw * q[0] / s.max;
+          L.spots.push([x + sw / 2, y + hh / 2]);
           ctx.fillStyle = q[1] % 2 ? t.c[0] : S.mix(t.c[0], t.panel, 0.3); ctx.fillRect(x, y, Math.max(1, sw - 1), hh);
           if (L.mouse && L.mouse.x >= x && L.mouse.x < x + sw && L.mouse.y >= y && L.mouse.y < y + hh + 2) hov = q;
           x += sw;
@@ -148,6 +151,7 @@
     };
     L.draw = function (ctx, w, h, s) {
       var t = S.t(), d = DATA[s.m], n = d.st.length, lab = w < 520 ? 96 : 132, b = { x: 44, y: 18, w: w - 44 - lab, h: h - 84 };
+      L.spots = [];
       if (s.m === 'qwen') {
         /* RL and on-policy distillation are alternatives from the same start, so no line joins them. */
         var left = w < 520 ? 16 : 140, right = w - 20, top = 44, rh = (h - top - 40) / d.se.length, cols = [t.mut, t.c[1], t.c[0]], nm = ['start: off-policy distillation', 'then RL', 'then on-policy distillation'], hq = null, bq = 14;
@@ -158,7 +162,7 @@
           var y = top + i * rh + rh / 2 + (w < 520 ? 6 : 0);
           S.text(ctx, se[0], w < 520 ? left : left - 12, w < 520 ? y - 15 : y, { size: 12, col: t.ink, align: w < 520 ? 'left' : 'right' });
           S.path(ctx, [[X(se[1][0]), y], [X(se[1][2]), y]], t.line, 3);
-          se[1].forEach(function (v, k) { S.dot(ctx, X(v), y, 5.5, cols[k], t.panel); if (L.mouse) { var dd = Math.hypot(L.mouse.x - X(v), L.mouse.y - y); if (dd < bq) { bq = dd; hq = [se[0], nm[k], v + '%']; } } });
+          se[1].forEach(function (v, k) { L.spots.push([X(v), y]); S.dot(ctx, X(v), y, 5.5, cols[k], t.panel); if (L.mouse) { var dd = Math.hypot(L.mouse.x - X(v), L.mouse.y - y); if (dd < bq) { bq = dd; hq = [se[0], nm[k], v + '%']; } } });
         });
         if (hq) S.tip(ctx, w, h, L.mouse.x, L.mouse.y, hq);
         L.kv([['17,920', 'GPU hours for the RL stage'], ['1,800', 'GPU hours for on-policy distillation']], 'Both methods start from the same distilled model. On-policy distillation scored higher than RL on all six benchmarks at about a tenth of the compute. It needs a stronger teacher model to exist, which RL does not.');
@@ -171,7 +175,7 @@
       d.se.forEach(function (se, k) {
         var pts = se[1].map(function (v, i) { return [A.X(i), A.Y(v)]; });
         S.path(ctx, pts, t.c[k], 2);
-        pts.forEach(function (p, i) { S.dot(ctx, p[0], p[1], 4, t.c[k], t.panel); if (L.mouse) { var dd = Math.hypot(L.mouse.x - p[0], L.mouse.y - p[1]); if (dd < best) { best = dd; hov = [se[0], d.st[i].replace('\n', ' '), se[1][i]]; } } });
+        pts.forEach(function (p, i) { L.spots.push(p); S.dot(ctx, p[0], p[1], 4, t.c[k], t.panel); if (L.mouse) { var dd = Math.hypot(L.mouse.x - p[0], L.mouse.y - p[1]); if (dd < best) { best = dd; hov = [se[0], d.st[i].replace('\n', ' '), se[1][i]]; } } });
         ends.push({ y: pts[n - 1][1], k: k, name: se[0], v: se[1][n - 1] });
       });
       ends.sort(function (a, c) { return a.y - c.y; });

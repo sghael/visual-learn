@@ -19,8 +19,10 @@
       var parts = [['Embeddings', emb, t.c[0]], ['Attention', attL * s.n, t.c[1]], ['Feed-forward', ffnL * s.n, t.c[2]]];
       var tot = emb + (attL + ffnL) * s.n, x = 16, bw = w - 32, y = 56, bh = 46, hit = null;
       S.text(ctx, 'Share of all parameters', x, 30, { size: 12 });
+      L.spots = [];
       parts.forEach(function (p) {
         var pw = p[1] / tot * bw;
+        L.spots.push([x + pw / 2, y + bh / 2]);
         ctx.fillStyle = p[2]; S.rr(ctx, x + 1, y, Math.max(1, pw - 2), bh, 4); ctx.fill();
         if (pw > 64) S.text(ctx, Math.round(p[1] / tot * 100) + '%', x + pw / 2, y + bh / 2, { align: 'center', col: '#ffffff', bold: true, size: 13 });
         if (L.mouse && L.mouse.x >= x && L.mouse.x < x + pw && L.mouse.y >= y && L.mouse.y <= y + bh) hit = p;

@@ -15,9 +15,11 @@
       var t = S.t(), sh = [100 - s.ml - s.code - s.math, s.ml, s.code, s.math], x = 16, bw = w - 32, i, hov = -1;
       S.text(ctx, 'Share of stage 1 training tokens', 16, 20, { size: 12 });
       var segs = [];
+      L.spots = [];
       sh.forEach(function (v, k) {
         var sw = bw * Math.max(0, v) / 100;
         if (sw > 0.5) {
+          L.spots.push([x + sw / 2, 58]);
           S.rr(ctx, x + 1, 36, Math.max(1, sw - 2), 44, 4); ctx.fillStyle = t.c[k]; ctx.fill();
           if (sw > 34) S.text(ctx, v + '%', x + sw / 2, 58, { align: 'center', col: '#ffffff', bold: true, size: 13 });
           if (L.mouse && L.mouse.y > 30 && L.mouse.y < 86 && L.mouse.x >= x && L.mouse.x < x + sw) hov = k;
@@ -73,7 +75,7 @@
 
   /* ---- curriculum ---- */
   (function () {
-    var L = S.lab('curric', { title: 'SmolLM3\'s three pretraining stages', tag: 'Playbook data', height: 210, caption: 'Bar widths are proportional to tokens. The playbook gives each stage\'s length and what was introduced; the exact per-stage percentages live in the SmolLM GitHub configs and are not reproduced here. Click or hover a stage.' });
+    var L = S.lab('curric', { title: 'SmolLM3\'s three pretraining stages', tag: 'Playbook data', height: 210, caption: 'Bar widths are proportional to tokens. The playbook gives each stage\'s length and what was introduced; the exact per-stage percentages live in the SmolLM GitHub configs and are not reproduced here. Hover a stage, or click it to keep it selected. On a keyboard, use the arrow keys and Enter.' });
     if (!L) return;
     var ST = [
       ['Stage 1', 'Base training', 8, 'Plentiful sources at fixed shares of 75 / 12 / 10 / 3: FineWeb-Edu and DCLM for English web, FineWeb2 and FineWeb2-HQ for other languages, The Stack v2 and StarCoder2 for code, FineMath3+ and InfiWebMath3+ for math.'],
@@ -84,8 +86,10 @@
     L.cv.addEventListener('click', function () { if (L.hv != null && L.hv >= 0) { L.s.sel = L.hv; L.redraw(); } });
     L.draw = function (ctx, w, h, s) {
       var t = S.t(), x = 16, bw = w - 32, tot = 11.1, y = 44, bh = 64, hv = -1;
+      L.spots = [];
       ST.forEach(function (st, i) {
         var sw = bw * st[2] / tot;
+        L.spots.push([x + sw / 2, y + bh / 2]);
         if (L.mouse && L.mouse.x >= x && L.mouse.x < x + sw && L.mouse.y > y - 10 && L.mouse.y < y + bh + 40) hv = i;
         var on = i === (hv >= 0 ? hv : s.sel);
         S.rr(ctx, x + 1.5, y, sw - 3, bh, 6); ctx.fillStyle = on ? t.c[0] : S.mix(t.soft, t.c[0], 0.3); ctx.fill();

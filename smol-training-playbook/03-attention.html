@@ -27,7 +27,7 @@
   <h2>The KV cache: where memory goes at inference</h2>
   <p>When a model generates text, the keys and values of earlier tokens do not change, so they are stored and reused. This store is the <b>KV cache</b>. Its size is easy to compute:</p>
   <div class="eq">cache bytes = 2 × bytes per number × tokens × layers × heads × head size<small>The leading 2 is there because both keys and values are stored.</small></div>
-  <p>For Llama 3 70B at 8,192 tokens that is about 20 GB. The cache grows in step with context length, and context windows have grown from thousands of tokens to millions. Three designs shrink it:</p>
+  <p>With separate keys and values for all 64 heads, Llama 3 70B would need 20 GiB at 8,192 tokens. The released model shares them between heads, the second design below, and needs 2.5 GiB. The cache grows in step with context length, and context windows have grown from thousands of tokens to millions. Three designs shrink it:</p>
   <ul>
     <li><b>Multi-query attention (MQA)</b>: all heads share one set of keys and values.</li>
     <li><b>Grouped-query attention (GQA)</b>: heads share in groups, for example four query heads per key/value head.</li>

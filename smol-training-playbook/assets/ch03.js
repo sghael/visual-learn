@@ -23,6 +23,7 @@
       var tws = W.map(function (x) { var m = ctx.measureText(x).width + pad; tot += m; return m; });
       for (q = 0; q < n; q++) { cx.push(run + tws[q] / 2 + (w - 16 - tot) / n / 2); run += tws[q] + (w - 16 - tot) / n; }
       var X = function (k) { return nar ? cx[k] : 15 + step * (k + 0.5); };
+      L.spots = W.map(function (x, k) { return [X(k), base + 17]; });
       if (L.mouse) { sel = 0; for (q = 1; q < n; q++) if (Math.abs(L.mouse.x - X(q)) < Math.abs(L.mouse.x - X(sel))) sel = q; }
       var wt = weights(sel);
       for (i = 0; i < sel; i++) {
@@ -45,10 +46,10 @@
 
   /* ---- 3D KV cache ---- */
   (function () {
-    var L = S.lab('kv3d', { title: 'The KV cache as a block of memory', tag: 'Interactive · 3D', height: 390, caption: 'The outline is the cache for plain multi-head attention; the solid block is the cache for the design you pick. Sizes assume 16-bit numbers, as in the playbook. The context axis is drawn on a log scale, so trust the readout for totals.' });
+    var L = S.lab('kv3d', { title: 'The KV cache as a block of memory', tag: 'Interactive · 3D', height: 390, caption: 'The outline is the cache for plain multi-head attention; the solid block is the cache for the design you pick. Both released models use 8 key/value heads. The other designs are hypothetical variants of them. Sizes assume 16-bit numbers, as in the playbook. The context axis is drawn on a log scale, so trust the readout for totals.' });
     if (!L) return;
     L.seg('m', 'Model', [['8', 'Llama 3 8B'], ['70', 'Llama 3 70B']], '8')
-      .seg('a', 'Attention', [['mha', 'MHA'], ['g8', 'GQA 8'], ['g4', 'GQA 4'], ['mla', 'MLA'], ['mqa', 'MQA']], 'mha')
+      .seg('a', 'Attention', [['mha', 'MHA'], ['g8', 'GQA 8 (released)'], ['g4', 'GQA 4'], ['mla', 'MLA'], ['mqa', 'MQA']], 'g8')
       .slider('c', 'Context length', 11, 20, 1, 13, function (v) { return S.fmt(Math.pow(2, v), 0) + ' tokens'; });
     var sc = S.scene(L, { yaw: -0.65, pitch: 0.36, dist: 6.4, spin: 0.002 });
     L.draw = function (ctx, w, h, s) {
@@ -65,8 +66,8 @@
       S.text(ctx, 'height: ' + M.l + ' layers (one slab = 4)', 14, 36, { size: 12, col: t.ink });
       S.text(ctx, 'depth: ' + kvh + ' of ' + M.hd + ' key/value heads', 14, 54, { size: 12, col: t.ink });
       var gb = bytes / 1073741824;
-      L.kv([[S.num(gb, gb < 10 ? 2 : 1) + ' GB', 'cache for one sequence'], [S.num(full / bytes, 1) + '×', 'smaller than MHA'], [S.num(gb / 80 * 100, gb / 80 < 0.1 ? 2 : 0) + '%', 'of an 80 GB H100 GPU']],
-        gb > 80 ? '<span class="no">The cache alone no longer fits on one GPU,</span> before counting the model weights.' : (s.a === 'mla' ? 'MLA stores a compressed vector of 4.5 × head size per layer, the same footprint as 2.25 key/value heads.' : null));
+      L.kv([[S.num(gb, gb < 10 ? 2 : 1) + ' GiB', 'cache for one sequence'], [S.num(full / bytes, 1) + '×', 'smaller than MHA'], [S.num(bytes / 80e7, bytes < 8e9 ? 2 : 0) + '%', 'of an 80 GB H100 GPU']],
+        bytes > 80e9 ? '<span class="no">The cache alone no longer fits on one GPU,</span> before counting the model weights.' : (s.a === 'mla' ? 'MLA stores a compressed vector of 4.5 × head size per layer, the same footprint as 2.25 key/value heads.' : (s.a === 'g8' ? 'This is the configuration Meta released.' : (s.a === 'mha' ? 'Hypothetical: the playbook uses this version as its worked example. The released model shares keys and values.' : null))));
     };
     L.animate('Rotate');
   })();
@@ -88,6 +89,7 @@
       var t = S.t(), q = 32, k = s.k, per = q / k, m = 18, step = (w - 2 * m) / q, y0 = 62, y1 = h - 58, i;
       var QX = function (j) { return m + step * (j + 0.5); };
       var KX = function (g) { return (QX(g * per) + QX(g * per + per - 1)) / 2; };
+      L.spots = []; for (i = 0; i < k; i++) L.spots.push([KX(i), y1]);
       var hg = L.mouse ? S.clamp(Math.floor((L.mouse.x - m) / step / per), 0, k - 1) : -1;
       S.text(ctx, 'query heads', m, 30, { size: 12 });
       S.text(ctx, 'key/value heads (what the cache stores)', m, h - 18, { size: 12 });
@@ -114,6 +116,7 @@
     L.draw = function (ctx, w, h, s) {
       var t = S.t(), cs = Math.floor(Math.min((h - 64) / N, (w - 60) / N)), gx = Math.round((w - cs * N) / 2) + 10, gy = 46, i, j;
       var allowed = 0, cross = 0, hr = -1;
+      L.spots = doc.map(function (x, k) { return [gx + cs / 2, gy + (k + 0.5) * cs]; });
       if (L.mouse) { var rr = Math.floor((L.mouse.y - gy) / cs); if (rr >= 0 && rr < N && L.mouse.x > gx - 20 && L.mouse.x < gx + cs * N) hr = rr; }
       S.text(ctx, 'token being read →', gx, 14, { size: 12 });
       ctx.save(); ctx.translate(gx - 26, gy + cs * N); ctx.rotate(-Math.PI / 2); S.text(ctx, '← token asking', 0, 0, { size: 12 }); ctx.restore();

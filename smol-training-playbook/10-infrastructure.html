@@ -27,6 +27,7 @@
 <h2>Compute-bound or memory-bound?</h2>
 <p>The <b>roofline model</b> puts the two limits on one chart. The horizontal axis is <b>arithmetic intensity</b>: how many operations a piece of code performs for each byte it reads or writes. Code with low intensity spends its time waiting for data, and its speed is capped by memory bandwidth (the sloped line). Code with high intensity is capped by the compute peak (the flat line). The two meet at the ridge point.</p>
 <div id="roof"></div>
+<div class="note caveat"><b>Two kinds of peak in the source</b>The playbook lists an FP8 peak of 3,960 TFLOPs beside a BF16 peak of 990. NVIDIA's 3,960 figure assumes sparsity, a mode that skips zeros in the matrices, while the 990 does not. This figure uses the peak without sparsity for both, so FP8 doubles the rate. It does not quadruple it. The playbook's "31 to 37% of peak" for FP8 is measured against the larger number.</div>
 <p>The practical use is knowing which fix can help. Below the ridge, a faster processor changes nothing; the remedy is to move less data, for example by fusing several operations into one pass. Above it, only better algorithms or more compute help.</p>
 
 <h2>The cluster</h2>
@@ -46,6 +47,7 @@
 <p>The playbook's planning formula divides the total work by what one GPU delivers in the time available.</p>
 <div class="eq">GPU count = total FLOPs ÷ (per-GPU throughput × training time)<small>total FLOPs ≈ 6 × parameters × tokens</small></div>
 <div id="gpus"></div>
+<div class="note caveat"><b>Two baselines for utilization</b>The playbook defines MFU against the rated peak of 990 TFLOPs, but its sizing example applies 30% to the 720 TFLOPs it measured. That sustains 216 TFLOPs, or 22% of the rated peak. A true 30% MFU would sustain 297 TFLOPs and need 276 GPUs. The figure follows the example, because that is the estimate the team planned with.</div>
 
 <h3>Why adding GPUs stops helping</h3>
 <p><b>Amdahl's law</b> says that the speedup from adding processors is limited by the part of the work that cannot be shared out. In training, that part is mostly communication: time spent synchronizing instead of computing.</p>

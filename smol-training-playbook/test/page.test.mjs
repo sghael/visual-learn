@@ -180,18 +180,92 @@ describe('keyboard and computed values', { concurrency: 4 }, () => {
     } finally { await close(); }
   });
 
+  for (const width of [1440, 390]) test(`arrow keys reach every item of every discrete figure at ${width}px`, async () => {
+    const all = [];
+    for (const name of Object.keys(FIGURES)) {
+      const { page, close } = await open(name, { width });
+      try {
+        all.push(...await page.evaluate(() => {
+          const draw = S.tip, bad = []; let tip = '';
+          S.tip = (...a) => { tip = a[5].join('|'); draw(...a); };
+          const walk = L => {
+            const c = L.root.querySelector('canvas'), seen = new Set(), key = k => { c.dispatchEvent(new KeyboardEvent('keydown', { key: k })); tip = ''; L.render(); seen.add(tip || c.toDataURL()); };
+            const n = L.spots.length;
+            key('Escape'); seen.clear();
+            for (let i = 0; i < n; i++) key('ArrowRight');
+            if (seen.size !== n) bad.push(`${L.root.id}: ${seen.size} of ${n}`);
+            key('Escape');
+          };
+          for (const L of S.labs.filter(L => L.spots)) {
+            walk(L);
+            if (['pack', 'stages'].includes(L.root.id)) { L.set[L.root.id === 'pack' ? 'pack' : 'm'](L.root.id === 'pack' ? true : 'qwen'); L.render(); walk(L); }
+          }
+          return bad;
+        }));
+      } finally { await close(); }
+    }
+    assert.deepEqual(all, []);
+  });
+
+  test('a keyboard user can select a curriculum stage', async () => {
+    const { page, close } = await open('07-data');
+    try {
+      await page.locator('#curric canvas').focus();
+      for (const k of ['ArrowRight', 'ArrowRight', 'Enter', 'Escape']) await page.keyboard.press(k);
+      await settle(page);
+      assert.match(await output(page, 'curric'), /^Stage 2/);
+    } finally { await close(); }
+  });
+
+  test('batch noise stays on the canvas at every setting', async () => {
+    for (const width of [1440, 390]) {
+      const { page, close } = await open('06-optimization', { width });
+      try {
+        const off = await page.evaluate(() => {
+          const L = S.labs.find(l => l.root.id === 'batch'), dot = S.dot; let n = 0;
+          S.dot = (ctx, x, y, ...r) => { if (x < 0 || y < 0 || x > L.W || y > L.H) n++; dot(ctx, x, y, ...r); };
+          for (const re of [false, true]) for (let k = 0; k <= 6; k++) { L.set.re(re); L.set.k(k); L.render(); }
+          return n;
+        });
+        assert.equal(off, 0);
+      } finally { await close(); }
+    }
+  });
+
+  test('cache size and mask counts match a direct calculation', async () => {
+    let p = await open('03-attention');
+    try {
+      assert.match(await output(p.page, 'kv3d'), /^1 GiB .*released/);
+      await button(p.page, 'kv3d', 'Llama 3 70B').click(); await settle(p.page);
+      assert.match(await output(p.page, 'kv3d'), /^2\.5 GiB/);
+      await button(p.page, 'kv3d', 'MHA').click(); await settle(p.page);
+      assert.match(await output(p.page, 'kv3d'), /^20 GiB .*Hypothetical/);
+    } finally { await p.close(); }
+    p = await open('04-position');
+    try {
+      for (const [label, see] of [['Full causal', () => true], ['Chunked', (i, j) => i >> 3 === j >> 3], ['Sliding window', (i, j) => i - j < 8], ['Window + sinks', (i, j) => i - j < 6 || j < 2]]) {
+        let seen = 0, far = 0;
+        for (let i = 0; i < 16; i++) for (let j = 0; j <= i; j++) if (see(i, j)) { seen++; if (i - j >= 8) far++; }
+        await button(p.page, 'scope', label).click(); await settle(p.page);
+        assert.match(await output(p.page, 'scope'), new RegExp(`${far} of ${seen} visible pairs beyond`), label);
+      }
+    } finally { await p.close(); }
+  });
+
   test('cluster sizing follows the published formulas', async () => {
     const { page, close } = await open('10-infrastructure');
     try {
       const need = (n, d, mfu, wk) => Math.ceil(6 * n * 1e9 * d * 1e12 / (720e12 * mfu / 100 * wk * 604800));
       assert.equal(need(3, 11, 30, 4), 379);
-      assert.match(await output(page, 'gpus'), /^379 /);
+      assert.match(await output(page, 'gpus'), /^379 .*22% MFU/);
       await slide(page, 'gpus', 'Training time', 8);
       assert.match(await output(page, 'gpus'), new RegExp('^' + need(3, 11, 30, 8) + ' '));
       assert.match(await output(page, 'cluster'), /^192 .*2\.36M/);
       await button(page, 'cluster', 'TP 4').click(); await settle(page);
       assert.match(await output(page, 'cluster'), /^96 .*1\.18M/);
       assert.match(await output(page, 'roof'), /296 FLOPs per byte at the ridge/);
+      await button(page, 'roof', 'FP8 (1,979 TFLOPs)').click(); await settle(page);
+      assert.match(await output(page, 'roof'), /591 FLOPs per byte at the ridge/);
       assert.match(await output(page, 'amdahl'), /9\.8× .*10× /);
     } finally { await close(); }
   });

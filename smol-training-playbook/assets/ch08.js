@@ -92,6 +92,7 @@
       for (k = 0; k < 2; k++) { var r = S.rng(seed + (s.fix ? k : 0)), a = []; for (i = 0; i < R * C; i++) a.push(S.gauss(r)); m.push(a); }
       for (k = 0; k < 2; k++) {
         var gx = x0 + k * (gw + gap);
+        if (!k) { L.spots = []; L.spotCols = C; for (i = 0; i < R * C; i++) L.spots.push([gx + (i % C + 0.5) * cs, y0 + (Math.floor(i / C) + 0.5) * cs]); }
         S.text(ctx, 'GPU rank ' + k, gx, 18, { size: 12.5, col: t.ink, bold: true });
         S.text(ctx, 'seed ' + (seed + (s.fix ? k : 0)), gx, 34, { size: 11.5 });
         for (i = 0; i < R; i++) for (j = 0; j < C; j++) {
@@ -167,6 +168,7 @@
       var cols = [t.c[0], t.c[1], S.mix(t.soft, t.mut, 0.45)];
       var X = function (v) { return left + (right - left) * (Math.log(v / 2048) / Math.log(262144 / 2048)); };
       [[cols[0], 'trained'], [cols[1], 'extrapolated'], [cols[2], 'degraded']].forEach(function (g, i) { S.dot(ctx, left + 6 + i * 104, 18, 5, g[0]); S.text(ctx, g[1], left + 16 + i * 104, 18, { size: 11.5 }); });
+      L.spots = R.map(function (r, i) { return [left, top + (i + 0.5) * rh]; });
       R.forEach(function (r, i) {
         var y = top + i * rh, bw = X(r[0]) - left;
         if (L.mouse && L.mouse.y >= y && L.mouse.y < y + rh) hov = i;

@@ -151,6 +151,7 @@
     var max = o.max || Math.max.apply(null, rows.map(function (r) { return r.v; }));
     var sc = o.log ? function (v) { return (Math.log10(v) - Math.log10(o.min)) / (Math.log10(max) - Math.log10(o.min)); } : function (v) { return v / max; };
     var hit = null;
+    L.spots = rows.map(function (r, i) { return [left, top + (i + 0.5) * rh]; });
     rows.forEach(function (r, i) {
       var y = top + i * rh, bh = Math.min(20, rh - 8), by = y + (rh - bh) / 2, len = Math.max(2, sc(r.v) * bw);
       var over = L.mouse && L.mouse.y >= y && L.mouse.y < y + rh;
@@ -209,10 +210,18 @@
       L.cv.addEventListener('keydown', function (e) {
         var d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
         if (e.key === 'Escape') clear();
+        if (e.key === 'Enter') { L.render(); L.cv.click(); } /* draw first, so the click sees the latest item */
         if (!d) return;
         e.preventDefault();
         if (L.turn) L.turn(d[0], d[1]);
-        else {
+        else if (L.spots && L.spots.length) {
+          /* Discrete items: go straight to the next one, however small it is. */
+          var at = -1, near = 1e9;
+          if (mouse) L.spots.forEach(function (p, i) { var q = Math.hypot(p[0] - mouse.x, p[1] - mouse.y); if (q < near) { near = q; at = i; } });
+          var cols = L.spotCols || 1, to = at < 0 ? 0 : at + d[0] + d[1] * cols;
+          if (to < 0 || to >= L.spots.length) to = at;
+          L.mouse = { x: L.spots[to][0], y: L.spots[to][1] };
+        } else {
           var m = mouse || { x: L.W / 2, y: L.H / 2 };
           L.mouse = { x: S.clamp(m.x + d[0] * 10, 0, L.W - 1), y: S.clamp(m.y + d[1] * 10, 0, L.H - 1) };
         }
@@ -236,7 +245,7 @@
       L.draw(L.ctx, w, h, L.s);
       if ((L.inspects || L.turn) && L.cv.tabIndex < 0) {
         L.cv.tabIndex = 0;
-        L.cv.setAttribute('aria-label', (o.title || 'Interactive figure') + '. Arrow keys ' + (L.turn ? 'rotate the scene.' : 'move the inspection point.'));
+        L.cv.setAttribute('aria-label', (o.title || 'Interactive figure') + '. Arrow keys ' + (L.turn ? 'rotate the scene.' : L.spots ? 'move between items.' : 'move the inspection point.'));
       }
     };
     L.out = function (html) { if (L.outEl.innerHTML !== html) L.outEl.innerHTML = html; };

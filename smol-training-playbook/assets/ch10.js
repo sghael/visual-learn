@@ -26,6 +26,7 @@
       var X = function (v) { return left + (right - left) * (Math.log(v) / Math.LN10) / 5; };
       G.forEach(function (g, k) { var ly = nar && k > 1 ? 30 : 14; if (nar && k === 2) lx = 16; S.dot(ctx, lx + 5, ly, 5, t.c[k]); S.text(ctx, g, lx + 14, ly, { size: 11.5 }); lx += g.length * 6.4 + 30; });
       [1, 10, 100, 1000, 10000, 100000].forEach(function (v, k) { S.path(ctx, [[X(v), top], [X(v), h - 26]], t.line, 1); if (nar && k % 2 === 0 && k) return; if (nar && k === 1) return; S.text(ctx, v >= 1000 ? v / 1000 + ' TB/s' : v + ' GB/s', X(v), h - 14, { size: 10.5, align: v === 1 ? 'left' : (v === 100000 ? 'right' : 'center') }); });
+      L.spots = R.map(function (r, i) { return [left, top + (i + 0.5) * rh]; });
       R.forEach(function (r, i) {
         var y = top + i * rh, bh = nar ? Math.min(12, rh - 16) : rh - 9, by = nar ? y + 14 : y + 4.5, bw = Math.max(3, X(r[1]) - left);
         if (L.mouse && L.mouse.y >= y && L.mouse.y < y + rh) hov = i;
@@ -41,9 +42,9 @@
 
   /* ---- roofline ---- */
   (function () {
-    var L = S.lab('roof', { title: 'The roofline of an H100', tag: 'Computed from published limits', height: 340, caption: 'The roof is drawn from two numbers the playbook gives: the rated compute peak and the 3.35 TB/s bandwidth of main memory. The ridge point is their ratio. Both axes are logarithmic. The marker is a hypothetical piece of code at the chosen intensity; real code lands on or below the roof.' });
+    var L = S.lab('roof', { title: 'The roofline of an H100', tag: 'Computed from published limits', height: 340, caption: 'The roof is drawn from two published numbers: the rated compute peak, without sparsity in both formats, and the 3.35 TB/s bandwidth of main memory. The ridge point is their ratio. Both axes are logarithmic. The marker is a hypothetical piece of code at the chosen intensity; real code lands on or below the roof.' });
     if (!L) return;
-    L.seg('p', 'Number format', [[990, 'BF16 (990 TFLOPs)'], [3960, 'FP8 (3,960 TFLOPs)']], 990)
+    L.seg('p', 'Number format', [[990, 'BF16 (990 TFLOPs)'], [1979, 'FP8 (1,979 TFLOPs)']], 990)
       .slider('ai', 'Arithmetic intensity', 0, 4, 0.05, 1.5, function (v) { var x = Math.pow(10, v); return (x < 10 ? S.num(x, 1) : Math.round(x)) + ' FLOPs per byte'; });
     L.draw = function (ctx, w, h, s) {
       var t = S.t(), b = { x: 58, y: 22, w: w - 78, h: h - 76 }, bw = 3.35, ridge = s.p / bw, x = Math.pow(10, s.ai), v = Math.min(s.p, x * bw);
@@ -62,7 +63,7 @@
       }
       L.kv([[Math.round(v) + ' TFLOPs', 'ceiling at this intensity'], [Math.round(v / s.p * 100) + '%', 'of the rated peak'], [Math.round(ridge), 'FLOPs per byte at the ridge']],
         (x < ridge ? '<span class="meh">Memory-bound.</span> The code cannot be fed fast enough. Moving less data helps; more compute does not.' : '<span class="ok">Compute-bound.</span> Data arrives fast enough, and the processor is the limit.') +
-        (s.p === 3960 ? ' With FP8 the rated peak is four times higher, so the ridge moves right and far more code becomes memory-bound. The playbook measured only 31 to 37% of the FP8 peak on matrix multiplication.' : ''));
+        (s.p === 1979 ? ' With FP8 the rated peak doubles, so the ridge moves right and more code becomes memory-bound. The playbook measured 1,210 to 1,457 TFLOPs on FP8 matrix multiplication, 61 to 74% of this peak.' : ''));
     };
   })();
 
@@ -102,11 +103,11 @@
 
   /* ---- GPU count ---- */
   (function () {
-    var L = S.lab('gpus', { title: 'GPU count calculator', tag: 'Computed from the formula', height: 250, caption: 'Uses the playbook\'s inputs: 6 FLOPs per parameter per token and 720 TFLOPs of achievable throughput per H100, multiplied by the MFU you choose. The curve shows GPU count against training time for the current model, token budget and MFU.' });
+    var L = S.lab('gpus', { title: 'GPU count calculator', tag: 'Computed from the formula', height: 250, caption: 'Uses the playbook\'s inputs: 6 FLOPs per parameter per token, and 720 TFLOPs of measured matrix-multiplication throughput per H100, of which training sustains the share you choose. The curve shows GPU count against training time for the current settings.' });
     if (!L) return;
     L.slider('n', 'Model size', 0.5, 20, 0.5, 3, function (v) { return v + 'B parameters'; })
       .slider('d', 'Training tokens', 1, 40, 1, 11, function (v) { return v + 'T'; })
-      .slider('mfu', 'MFU', 10, 50, 1, 30, function (v) { return v + '%'; })
+      .slider('mfu', 'Share of 720 TFLOPs', 10, 50, 1, 30, function (v) { return v + '%'; })
       .slider('wk', 'Training time', 1, 12, 0.5, 4, function (v) { return v + ' weeks'; });
     function need(s, wk) { return 6 * s.n * 1e9 * s.d * 1e12 / (720e12 * s.mfu / 100 * wk * 604800); }
     L.draw = function (ctx, w, h, s) {
@@ -118,8 +119,8 @@
       S.dot(ctx, A.X(s.wk), A.Y(g), 6, t.c[0], t.panel);
       if (L.mouse && L.mouse.x >= b.x && L.mouse.x <= b.x + b.w) { var mw = 1 + (L.mouse.x - b.x) / b.w * 11; S.dot(ctx, A.X(mw), A.Y(need(s, mw)), 4, t.ink, t.panel); S.tip(ctx, w, h, L.mouse.x, L.mouse.y, [S.num(mw, 1) + ' weeks', S.comma(Math.ceil(need(s, mw))) + ' GPUs']); }
       var tot = 6 * s.n * 1e9 * s.d * 1e12, e = Math.floor(Math.log(tot) / Math.LN10);
-      L.kv([[S.comma(Math.ceil(g)), 'H100s needed'], [S.num(tot / Math.pow(10, e), 2) + ' × 10<sup>' + e + '</sup>', 'total FLOPs'], [Math.round(720 * s.mfu / 100), 'effective TFLOPs per GPU']],
-        s.n === 3 && s.d === 11 && s.mfu === 30 && s.wk === 4 ? '<span class="ok">SmolLM3\'s plan.</span> The formula gives 379. The team secured 384, which is 48 full nodes and divides evenly into pairs.' : 'Halving the time doubles the GPUs. Raising MFU is the only lever here that costs no hardware.');
+      L.kv([[S.comma(Math.ceil(g)), 'H100s needed'], [S.num(tot / Math.pow(10, e), 2) + ' × 10<sup>' + e + '</sup>', 'total FLOPs'], [Math.round(720 * s.mfu / 100), 'effective TFLOPs per GPU'], [Math.round(720 * s.mfu / 990) + '%', 'MFU, against the 990 peak']],
+        s.n === 3 && s.d === 11 && s.mfu === 30 && s.wk === 4 ? '<span class="ok">SmolLM3\'s plan.</span> The formula gives 379. The team secured 384, which is 48 full nodes and divides evenly into pairs.' : 'Halving the time doubles the GPUs. Raising the share is the only lever here that costs no hardware.');
     };
   })();
 
