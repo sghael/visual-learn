@@ -207,6 +207,37 @@ describe('keyboard and computed values', { concurrency: 4 }, () => {
     assert.deepEqual(all, []);
   });
 
+  test('arrow keys scroll wide figures to the selection at 390px', async () => {
+    let wide = 0;
+    for (const name of Object.keys(FIGURES)) {
+      const { page, close } = await open(name, { width: 390 });
+      try {
+        const r = await page.evaluate(() => {
+          const labs = S.labs.filter(L => L.cv && L.inspects && !L.turn && L.stage.scrollWidth > L.stage.clientWidth + 1), bad = [];
+          for (const L of labs) for (const key of ['ArrowRight', 'ArrowLeft']) for (let i = 0; i < (L.spots ? L.spots.length : 100); i++) {
+            L.cv.dispatchEvent(new KeyboardEvent('keydown', { key })); L.render();
+            const c = L.cv.getBoundingClientRect(), v = L.stage.getBoundingClientRect(), x = c.left + L.mouse.x;
+            if (x < v.left || x > v.right) bad.push(`${L.root.id} ${key} ${i}`);
+          }
+          return { n: labs.length, bad };
+        });
+        assert.deepEqual(r.bad, [], name); wide += r.n;
+        if (name === '03-attention') {
+          /* the last word and the weight on the word before it are both on screen */
+          const seen = await page.evaluate(() => {
+            const L = S.labs.find(l => l.cv && l.spots && l.stage.scrollWidth > l.stage.clientWidth + 1), n = L.spots.length;
+            for (let i = 0; i < n; i++) { L.cv.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' })); L.render(); }
+            const c = L.cv.getBoundingClientRect(), v = L.stage.getBoundingClientRect();
+            return [n - 2, n - 1].map(i => { const x = c.left + L.spots[i][0]; return x > v.left && x < v.right; });
+          });
+          assert.deepEqual(seen, [true, true]);
+          assert.match(await output(page, 'attn'), /Query: tired.*Weights: The \d+%, .*was \d+%/);
+        }
+      } finally { await close(); }
+    }
+    assert.ok(wide > 0, 'no wide figure was checked');
+  });
+
   test('a keyboard user can select a curriculum stage', async () => {
     const { page, close } = await open('07-data');
     try {

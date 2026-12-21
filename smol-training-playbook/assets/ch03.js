@@ -40,7 +40,8 @@
         if (seen) S.text(ctx, Math.round(wt[i] * 100) + '%', X(i), base + 44, { align: 'center', size: 11, col: t.ink });
         else if (i > sel && !nar) S.text(ctx, 'hidden', X(i), base + 44, { align: 'center', size: 10 });
       }
-      L.out(sel === 0 ? 'The first token has nothing earlier to attend to.' : 'Query: <b>' + W[sel] + '</b>. It may read the ' + sel + ' earlier token' + (sel > 1 ? 's' : '') + ' and none of the later ones. That one-way rule is the <b>causal mask</b>.');
+      /* the weights again as text, since the first words can be scrolled out of view on a phone */
+      L.out('<div>' + (sel === 0 ? 'The first token has nothing earlier to attend to.' : 'Query: <b>' + W[sel] + '</b>. It may read the ' + sel + ' earlier token' + (sel > 1 ? 's' : '') + ' and none of the later ones. That one-way rule is the <b>causal mask</b>.') + '</div><div class="weights">' + (sel ? 'Weights: ' + W.slice(0, sel).map(function (x, k) { return x + ' ' + Math.round(wt[k] * 100) + '%'; }).join(', ') + '.' : '') + '</div>');
     };
   })();
 

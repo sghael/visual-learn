@@ -338,3 +338,7 @@ a.card:hover h3 { text-decoration: underline; text-decoration-thickness: 1px; te
 .pn a.next { text-align: right; grid-column: 2; }
 .src { color: var(--ink-2); font-size: 0.9rem; margin-top: 1.6rem; max-width: 54rem; }
 @media (max-width: 40rem) { .crumb { display: none; } .brand { flex: 1; } }
+
+/* room for the longest list, so the page does not shift as the selection moves */
+.weights { min-height: 3em; }
+@media (max-width: 520px) { .weights { min-height: 4.8em; } }

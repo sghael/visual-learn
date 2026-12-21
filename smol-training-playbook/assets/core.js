@@ -225,6 +225,8 @@
           var m = mouse || { x: L.W / 2, y: L.H / 2 };
           L.mouse = { x: S.clamp(m.x + d[0] * 10, 0, L.W - 1), y: S.clamp(m.y + d[1] * 10, 0, L.H - 1) };
         }
+        /* figures wider than a phone scroll sideways: keep the selection centered in view */
+        if (!L.turn) L.stage.scrollLeft = L.mouse.x - L.stage.clientWidth / 2;
         L.redraw();
       });
     }
