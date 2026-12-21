@@ -253,6 +253,9 @@ h2 { margin: 3.5rem 0 0.8rem; }
 .eq small { display: block; font-family: var(--sans); color: var(--ink-2); font-size: 0.8125rem; margin-top: 4px; }
 tr:first-child > th { font-weight: 600; font-size: 0.8125rem; color: var(--ink-2); border-bottom: 1px solid var(--ink); vertical-align: bottom; }
 .scroll { overflow-x: auto; }
+/* the scrolling frame would clip a ring on the wider canvas, so the frame carries it */
+.lab-stage.scroll:has(canvas:focus-visible) { outline: 3px solid var(--link); outline-offset: 3px; }
+.lab-stage.scroll canvas:focus-visible { outline: none; }
 .rules { counter-reset: r; list-style: none; padding: 0; }
 .rules li { counter-increment: r; padding: 0.45rem 0 0.45rem 1.8rem; margin: 0; border-bottom: 1px solid var(--rule); }
 .rules li::before { content: counter(r); position: absolute; left: 0; font: 600 0.9rem/1.9 var(--sans); color: var(--ink-3); }

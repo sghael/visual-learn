@@ -222,6 +222,13 @@ describe('keyboard and computed values', { concurrency: 4 }, () => {
           return { n: labs.length, bad };
         });
         assert.deepEqual(r.bad, [], name); wide += r.n;
+        for (const stage of await page.locator('.lab-stage.scroll').all()) {
+          const ring = () => stage.evaluate(e => { const c = getComputedStyle(e), b = e.getBoundingClientRect(); return [c.outlineStyle, c.outlineWidth, b.left >= 6 && b.right <= innerWidth - 6]; });
+          assert.equal((await ring())[0], 'none');
+          await stage.locator('canvas').focus(); await page.keyboard.press('ArrowRight');
+          assert.deepEqual(await ring(), ['solid', '3px', true], name);
+          await page.keyboard.press('Escape'); await stage.locator('canvas').blur();
+        }
         if (name === '03-attention') {
           /* the last word and the weight on the word before it are both on screen */
           const seen = await page.evaluate(() => {
