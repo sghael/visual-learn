@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>10. Infrastructure · Smol Training Playbook · Visual Learn</title>
+<meta name="description" content="GPU compute, memory bandwidth, interconnects, cluster layout and how many GPUs a run needs."><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%231c1b18'/%3E%3Cpath d='M18 20l14 26 14-26' fill='none' stroke='%23fcfbf7' stroke-width='6'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=Source+Sans+3:wght@400;500;600&family=IBM+Plex+Mono:wght@400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/site.css"></head>
+<body data-ch="10"><header id="top"></header><main>
+<section class="hero"><h1>Infrastructure</h1>
+<p class="lede">Every earlier chapter assumed that the hardware works. This one looks underneath. A graphics processor (GPU) does two things: it computes, and it moves data. Training speed is set by whichever of the two is slower at each moment, so the playbook's method is to measure every link and find the bottleneck.</p></section>
+
+<h2>Compute: the headline number and the real one</h2>
+<p>GPU speed is quoted in <b>FLOPs</b>, floating-point operations per second. One operation is a single addition or multiplication. An H100 is rated at 990 trillion per second (990 TFLOPs) when working in BF16, a 16-bit number format.</p>
+<p>That figure is a ceiling under ideal conditions. The team measured large matrix multiplications on their own H100s and got 714 to 758 TFLOPs, which is 72 to 77% of the rating. A whole training step does much more than multiply matrices, so the end-to-end figure is lower again. <b>Model FLOPs utilization</b> (MFU) is the share of the rated peak that turns into useful model computation.</p>
+<div class="tiles">
+<div class="tile"><b>990</b><span>TFLOPs: H100 rated peak, BF16</span></div>
+<div class="tile"><b>714–758</b><span>TFLOPs measured on matrix multiplication</span></div>
+<div class="tile"><b>~30%</b><span>MFU achieved for SmolLM3</span></div>
+<div class="tile"><b>38–41%</b><span>MFU reported by Meta for Llama 3 405B</span></div>
+</div>
+
+<h2>Moving data: every step outward is slower</h2>
+<p>Numbers must reach the compute units before anything can be calculated. Inside the GPU, memory is arranged in levels from small and fast to large and slow, ending in the main memory, called HBM. Outside it, data crosses links to other GPUs, to the CPU and to storage. The playbook measured each one.</p>
+<div id="ladder"></div>
+<p>Three consequences follow. GPUs in the same machine should talk over NVLink, which is over fifty times faster than the path through the CPU. Work that needs constant exchange belongs inside one machine. And the training data should sit on local NVMe drives, which is the fix from the first mystery in chapter 8.</p>
+
+<h2>Compute-bound or memory-bound?</h2>
+<p>The <b>roofline model</b> puts the two limits on one chart. The horizontal axis is <b>arithmetic intensity</b>: how many operations a piece of code performs for each byte it reads or writes. Code with low intensity spends its time waiting for data, and its speed is capped by memory bandwidth (the sloped line). Code with high intensity is capped by the compute peak (the flat line). The two meet at the ridge point.</p>
+<div id="roof"></div>
+<p>The practical use is knowing which fix can help. Below the ridge, a faster processor changes nothing; the remedy is to move less data, for example by fusing several operations into one pass. Above it, only better algorithms or more compute help.</p>
+
+<h2>The cluster</h2>
+<p>SmolLM3 trained on 48 machines (nodes), each with 8 H100s. Two kinds of <b>parallelism</b> divide the work, and each is matched to a link from the chart above.</p>
+<ul>
+<li><b>Tensor parallelism</b> (TP) splits each layer's weight matrices across several GPUs. They must exchange data many times within every step, so they stay inside one node, on NVLink.</li>
+<li><b>Data parallelism</b> (DP) runs copies of the model, called replicas, on different data. They synchronize gradients once per step, which the slower network between nodes can handle.</li>
+</ul>
+<div id="cluster"></div>
+<p>The model alone came close to filling one GPU: a memory estimate peaked at 74 GB of the H100's 80 GB. That is why some splitting was needed. Pipeline parallelism, which places different layers on different GPUs, was tested and performed poorly for a model this small. The final choice was TP = 2 and DP = 192, with 3 sequences of 4,096 tokens per replica per step.</p>
+<div class="eq">192 replicas × 3 sequences × 4,096 tokens ≈ 2.36M tokens per step<small>the global batch size from chapter 6</small></div>
+
+<h3>One hot GPU slows the whole cluster</h3>
+<p>Turn on the throttled GPU in the cluster figure. During stress testing, the bandwidth of all-reduce, the operation that sums gradients across GPUs, fell from about 350 GB/s to 100 GB/s once the test grew past 14 nodes. The network was fine. One GPU was overheating and had lowered its clock speed, and a collective operation runs at the pace of its slowest member.</p>
+
+<h2>How many GPUs?</h2>
+<p>The playbook's planning formula divides the total work by what one GPU delivers in the time available.</p>
+<div class="eq">GPU count = total FLOPs ÷ (per-GPU throughput × training time)<small>total FLOPs ≈ 6 × parameters × tokens</small></div>
+<div id="gpus"></div>
+
+<h3>Why adding GPUs stops helping</h3>
+<p><b>Amdahl's law</b> says that the speedup from adding processors is limited by the part of the work that cannot be shared out. In training, that part is mostly communication: time spent synchronizing instead of computing.</p>
+<div id="amdahl"></div>
+<p>The picture is optimistic, because it holds the communication share fixed. In practice the share tends to grow as GPUs are added, since more participants take longer to synchronize. SmolLM3 used <b>weak scaling</b>: the global batch grew with the GPU count, so each GPU kept a full workload and the ratio of communication to computation stayed reasonable.</p>
+
+<h2>Staying up for a month</h2>
+<ul class="rules">
+<li><b>Monitor health continuously.</b> A GPU that passes its first test can start throttling weeks later. The team watched a throttle-reason metric from NVIDIA's DCGM on every node.</li>
+<li><b>Checkpoint often, and off the machine.</b> Saving every 2 hours, uploading to S3 at once, and deleting the local copy only after the upload is confirmed.</li>
+<li><b>Never leave destructive commands in a job script.</b> On an earlier project a leftover <code>rm -rf</code> of the checkpoint folder ran when the job restarted on the final day. A backup from the day before limited the loss to one day.</li>
+<li><b>Automate evaluations.</b> Every saved checkpoint triggered an evaluation job. The playbook's advice: if you can automate only one thing, automate this.</li>
+</ul>
+
+<h2>Rules from this chapter</h2>
+<ul class="rules">
+<li>Plan with measured throughput, not the rated peak.</li>
+<li>Know the bandwidth of every link, and place each kind of communication on a link that can carry it.</li>
+<li>Find out whether code is waiting for data or for compute before optimizing it.</li>
+<li>Stress-test hardware before a long run and keep watching during it.</li>
+<li>Size the cluster from the formula, then check that adding GPUs still pays.</li>
+</ul>
+
+<div class="note"><b>End of the tour</b> The ten chapters follow the playbook from the first question, whether to train at all, to the hardware underneath. Return to the <a href="index.html">overview</a> to revisit any part.</div>
+</main><footer id="foot"></footer>
+<script src="assets/core.js"></script><script src="assets/ch10.js"></script></body></html>

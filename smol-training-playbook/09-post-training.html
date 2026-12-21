@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>9. Post-training · Smol Training Playbook · Visual Learn</title>
+<meta name="description" content="Supervised fine-tuning, preference optimization and reinforcement learning after pretraining."><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%231c1b18'/%3E%3Cpath d='M18 20l14 26 14-26' fill='none' stroke='%23fcfbf7' stroke-width='6'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=Source+Sans+3:wght@400;500;600&family=IBM+Plex+Mono:wght@400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/site.css"></head>
+<body data-ch="9"><header id="top"></header><main>
+<section class="hero"><h1>Post-training</h1>
+<p class="lede">Pretraining produces a <b>base model</b>: a system that continues text. It does not yet answer questions, follow instructions or hold a conversation. Post-training is the set of methods that turn it into an assistant. This chapter follows the playbook's order: evaluations first, then three training methods of increasing cost.</p></section>
+
+<div class="note"><b>SmolLM3's target</b> A <b>hybrid reasoning model</b>: one model with two modes. In the system message, <code>/think</code> asks for extended step-by-step reasoning before the answer and <code>/no_think</code> asks for a short direct answer. The convention comes from Qwen3.</div>
+
+<h2>Evaluations come first, again</h2>
+<p>The playbook aims for a model that "works well" as an assistant and chooses evaluations to match: math, code, scientific knowledge, instruction following, multilingual ability, long context and robustness. In post-training, a small ablation means a smaller dataset on the same model. The model itself is not shrunk.</p>
+<div class="scroll"><table>
+<tr><th>Benchmark</th><th>What it tests</th><th class="n">Prompts</th><th>Metric</th></tr>
+<tr><td>AIME25</td><td>Competition mathematics</td><td class="n">30</td><td>avg@64</td></tr>
+<tr><td>LiveCodeBench v4 (v5 for release)</td><td>Competitive programming</td><td class="n">100 (268)</td><td>avg@16</td></tr>
+<tr><td>GPQA Diamond</td><td>Graduate-level science</td><td class="n">198</td><td>avg@8</td></tr>
+<tr><td>IFEval</td><td>Instruction following</td><td class="n">541</td><td>accuracy</td></tr>
+<tr><td>MixEval Hard</td><td>Alignment with user intent</td><td class="n">1,000</td><td>accuracy</td></tr>
+<tr><td>Global MMLU (lite for validation)</td><td>Multilingual questions</td><td class="n">590,000 (6,400)</td><td>accuracy</td></tr>
+<tr><td>GSMPlus (mini for validation)</td><td>Robustness to reworded math</td><td class="n">10,000 (2,400)</td><td>accuracy</td></tr>
+<tr><td>RULER</td><td>Long context</td><td class="n">6,500</td><td>accuracy</td></tr>
+</table></div>
+<p>The metric <b>avg@k</b> means: generate k independent answers to every problem and report the average accuracy. The playbook's rule is to do this for any benchmark with fewer than about 2,000 problems. The figure shows why.</p>
+<div id="avgk"></div>
+<ul class="rules">
+<li>For reasoning models, remove the reasoning from the output before scoring it.</li>
+<li>If a benchmark uses another model as judge, fix the judge and its version.</li>
+<li>Treat benchmarks used during development as validation. Hold others back for the final report.</li>
+<li>Before trusting a new evaluation, reproduce a few published scores with it.</li>
+<li>Talk to the model. The playbook calls this <b>vibe testing</b>, and it caught a bug that every benchmark missed (below).</li>
+</ul>
+
+<h2>Step 1: supervised fine-tuning</h2>
+<p><b>Supervised fine-tuning</b> (SFT) continues training on example conversations, so the model learns to imitate them. Nearly every pipeline starts here because it is cheap, stable and gives most of the improvement. SmolLM3's first baselines took 30 to 90 minutes each on one node of eight H100s.</p>
+
+<h3>The chat template</h3>
+<p>A model reads one stream of tokens. A <b>chat template</b> is the fixed format that turns a conversation (system message, user turns, assistant turns) into that stream, using special tokens to mark who is speaking. SmolLM3 built its own on the ChatML format so that the system message could carry the reasoning mode.</p>
+<div id="tpl"></div>
+<p>The third setting reproduces a real bug. A processing error set the custom instructions to nothing in every training sample, so the model never saw a persona in the system message and learned to ignore that field. Benchmark scores were unaffected. Someone asked the model to talk like a pirate, and it did not.</p>
+<p>The loss mask matters too. If the model is trained to predict every token, it also learns to write the user's side of the conversation. Masking restricts the loss to assistant tokens. For SmolLM3 it gave a few points, mostly on IFEval.</p>
+
+<h3>The data mixture</h3>
+<p>A hybrid model needs paired data: examples in both modes, each clearly labeled. The baseline mixture had 96,555 examples and 76.1M tokens.</p>
+<div id="sftmix"></div>
+<p>The first baselines showed what the playbook calls a "split brain": data for one mode had little effect on the other. Each mode has to be trained with its own data. A second gap appeared in multi-turn use: asked to switch modes mid-conversation, the model failed, because no training example did that. A purpose-built dataset, IFThink, fixed it.</p>
+
+<h3>Packing</h3>
+<p>Conversations vary in length, and a batch must be rectangular. The usual fix pads every short sequence with filler tokens that cost compute and teach nothing. <b>Packing</b> joins several sequences end to end until a slot is full.</p>
+<div id="pack"></div>
+<p>The playbook measured 3 to 5 times higher throughput with packing on its baseline dataset. The trade-off is that each step now holds far more tokens, so an epoch has fewer gradient updates. For this model and dataset, quality dropped once the effective batch size exceeded 32.</p>
+
+<h3>Learning rate and epochs</h3>
+<p>SFT learning rates are at least ten times smaller than pretraining's, because large updates erase what the base model knows (<b>catastrophic forgetting</b>). Post-training runs are short enough to sweep the learning rate properly: the playbook suggests starting with 1e-6, 3e-6, 1e-5, 3e-5 and 1e-4. It found 3e-6 or 1e-5 best overall, with AIME25 falling sharply above 1e-5. Training for five epochs instead of one added a few points on average and nearly doubled LiveCodeBench in thinking mode.</p>
+
+<h3>Mid-training for a missing core skill</h3>
+<p>If the base model lacks a core skill, such as reasoning, a stage of <b>continued pretraining</b> on a large amount of domain data before SFT can supply it. SmolLM3 used billions of tokens of reasoning traces distilled from larger models. With thinking on, scores on AIME25 and LiveCodeBench v4 nearly tripled. The playbook's caution: this is for new core skills, not for style or small talk.</p>
+
+<h2>Step 2: preference optimization</h2>
+<p>SFT is imitation. It cannot teach that one answer is better than another. <b>Preference optimization</b> trains on triples: a prompt, a chosen response and a rejected one. The cheapest way to build such data is "strong versus weak": answer each prompt with a large model and a small one, and label the large model's answer as chosen. SmolLM3's pairs came from Qwen3-32B and Qwen3-0.6B.</p>
+<div class="cards">
+<div class="card"><h4>DPO</h4><p>Direct preference optimization. The first widely used method, and the playbook's recommended starting point.</p></div>
+<div class="card"><h4>APO-zero</h4><p>A variant with explicit control over how far chosen and rejected likelihoods move. It gained 15 to 20 points on IFEval over the SFT checkpoint and was used for SmolLM3.</p></div>
+<div class="card"><h4>KTO and ORPO</h4><p>KTO works with single responses marked good or bad. ORPO folds the preference term into SFT, so no separate stage is needed.</p></div>
+</div>
+<ul class="rules">
+<li>Learning rate: about 10 times smaller than SFT's. SmolLM3 used 1e-6. Larger values hurt the thinking mode.</li>
+<li>Dataset size mattered little between 2k and 340k pairs. SmolLM3 used 169k.</li>
+<li>Most preference methods overfit after one epoch.</li>
+</ul>
+<div class="note caveat"><b>A source detail</b> The playbook says a lower β keeps the model close to the reference model and a higher β lets it follow the preference data. The original DPO paper describes β the other way round, as the strength of the pull toward the reference. This page reports the playbook's finding as stated (values above 0.1 worked better; explore 0.01 to 0.5) without resolving the direction.</div>
+
+<h2>Step 3: learning from the model's own outputs</h2>
+<p>Preference data is fixed in advance. <b>Reinforcement learning</b> (RL) instead lets the model generate answers, scores them and updates the model on the result. With <b>verifiable rewards</b> the score comes from a checker: is the math answer correct, do the tests pass. SmolLM3 shipped without RL; the team ran these experiments afterwards.</p>
+<p>The first attempt backfired in an instructive way. Training the <code>/no_think</code> mode on math problems raised the reward, but the model did it by writing long chains of reasoning, complete with "Wait, …" corrections. The short mode had turned into the long one. This is <b>reward hacking</b>: the reward asked only for correct answers, and length was the easiest way to get them.</p>
+<p>The remedy is to add a penalty for answers that run too long.</p>
+<div id="lenpen"></div>
+<p>With the limit between 2.5k and 3k tokens the team found the best balance, and reports that RL then nearly doubled AIME25 performance over the preference-optimized model.</p>
+
+<h3>RL is not the only option</h3>
+<p><b>On-policy distillation</b> also learns from the model's own outputs, but takes its signal from a stronger teacher model instead of a reward. The student writes an answer and the teacher's predictions on that same text show where the student went wrong. One sample per prompt is enough, where RL needs many.</p>
+<div id="stages"></div>
+<div class="scroll"><table>
+<tr><th>Method</th><th>Use it when</th><th>Cost</th></tr>
+<tr><td><b>Online DPO</b></td><td>Preference labels are cheap to obtain</td><td>More stable than RL; depends on label quality</td></tr>
+<tr><td><b>On-policy distillation</b></td><td>A stronger teacher model exists</td><td>Cheap and simple; limited by the teacher</td></tr>
+<tr><td><b>Reinforcement learning</b></td><td>Correctness can be checked automatically, or the task needs multi-step planning</td><td>Expensive and harder to stabilize</td></tr>
+</table></div>
+
+<h2>Rules from this chapter</h2>
+<ul class="rules">
+<li>Choose evaluations before training, and average over repeated samples when a benchmark is small.</li>
+<li>Start with SFT. Tune the learning rate, mask user turns, and decide on packing by measuring.</li>
+<li>Chat with every checkpoint. Formatting bugs hide from benchmarks.</li>
+<li>Move to preference optimization when imitation stops improving the model.</li>
+<li>Reach for RL when you have a verifier, and shape the reward so the model cannot win by a shortcut.</li>
+</ul>
+</main><footer id="foot"></footer>
+<script src="assets/core.js"></script><script src="assets/ch09.js"></script></body></html>

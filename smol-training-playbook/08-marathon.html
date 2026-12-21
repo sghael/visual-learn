@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>8. The training marathon · Smol Training Playbook · Visual Learn</title>
+<meta name="description" content="Four bugs found during the SmolLM3 training run, and how loss spikes and long context were handled."><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%231c1b18'/%3E%3Cpath d='M18 20l14 26 14-26' fill='none' stroke='%23fcfbf7' stroke-width='6'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=Source+Sans+3:wght@400;500;600&family=IBM+Plex+Mono:wght@400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/site.css"></head>
+<body data-ch="8"><header id="top"></header><main>
+<section class="hero"><h1>The training marathon</h1>
+<p class="lede">With the architecture, optimizer and data settled, the real run begins: 384 H100 GPUs on 48 machines, for nearly a month, over 11 trillion tokens. The ablations said it would work. This chapter is about the things that only show up at full scale, and how the team found them.</p></section>
+
+<div class="tiles">
+<div class="tile"><b>384</b><span>H100 GPUs across 48 nodes</span></div>
+<div class="tile"><b>~1 month</b><span>of continuous training</span></div>
+<div class="tile"><b>11T</b><span>tokens processed</span></div>
+<div class="tile"><b>4</b><span>bugs that ablations did not reveal</span></div>
+</div>
+
+<h2>Before pressing start</h2>
+<p>A month-long run will be interrupted. Machines fail, jobs get evicted, disks fill. The preparation is mostly about making interruptions cheap and problems visible.</p>
+<ul class="rules">
+<li><b>Reserve the machines.</b> SmolLM3 ran on a fixed 48-node reservation in Slurm, the cluster's job scheduler. A fixed set of machines made it possible to trace a problem to a specific node.</li>
+<li><b>Stress-test the hardware.</b> Tools such as GPU Fryer and NVIDIA's DCGM diagnostics found two GPUs that slowed down under load (thermal throttling). They were replaced before the run.</li>
+<li><b>Do not let checkpoints fill the disk.</b> Each checkpoint, a saved copy of the model, is uploaded to S3 object storage. The local copy is deleted only after the next one is safely saved.</li>
+<li><b>Evaluate every checkpoint automatically.</b> The loss alone will not reveal every problem, as case 4 below shows.</li>
+<li><b>Resume without a human.</b> The job is submitted with Slurm's <code>--requeue</code> option and restarts from the latest checkpoint.</li>
+<li><b>Log more than the loss.</b> Evaluation scores, throughput (tokens processed per second), gradient norm and node health.</li>
+<li><b>Read the final configuration once more.</b> A wrong value here costs weeks.</li>
+</ul>
+
+<h2>Four mysteries</h2>
+<p>Each of the four problems below was invisible in the ablations. Step through them: look at the symptom, then apply the fix.</p>
+<div id="cases"></div>
+<div class="note caveat"><b>Two details in the source</b> The playbook's configuration listing for case 2 appears to have its labels swapped: the block titled "short run (32k steps)" shows <code>train_steps: 3200000</code>. The surrounding text makes clear that the long run had about 3.2M steps and the ablations 32k. Separately, the playbook gives the expected throughput as 13,500 to 14,000 tokens per second without saying whether that is per GPU or for the whole cluster.</div>
+
+<h3>Why identical seeds matter</h3>
+<p>Case 4 deserves a closer look. <b>Tensor parallelism</b> splits each weight matrix across two GPUs, called ranks, so that each holds half. A <b>seed</b> is the number that starts a random-number generator. Every rank was given the same seed, so both halves were filled with the same "random" numbers. Half the model began as a copy of the other half.</p>
+<div id="seeds"></div>
+<p>The fix was one line: add the rank number to the seed.</p>
+<div class="eq">set_random_seed(seed + tp_rank)<small>each rank now draws different numbers</small></div>
+<p>The team found the cause within a day of noticing the problem, at about 1 trillion tokens into the run, and restarted from zero. Continuing would have meant a model whose weights started badly, and the playbook estimates it would have taken about twice the compute to match SmolLM2. This bug cost one trillion tokens and was caught only because evaluations ran on every checkpoint and were compared with an earlier model at the same stage.</p>
+<div class="note"><b>Patch or fix?</b> In case 2 the team did not repair the faulty data loader. It swapped in a loader that had already survived a full run of SmolLM2. With 384 GPUs waiting, replacing a component with a proven one is often faster and safer than debugging it.</div>
+
+<h2>Loss spikes</h2>
+<p>A <b>loss spike</b> is a sudden jump in the training loss. Some are harmless. Others end the run. What matters is what happens afterwards.</p>
+<div id="spikes"></div>
+<div class="two">
+<div><h4>Common causes</h4><ul>
+<li>A learning rate that is too high.</li>
+<li>Bad data, such as documents full of repeated fragments.</li>
+<li>An unlucky meeting of a particular batch and a particular state of the weights. PaLM's authors found that neither alone reproduced the spike.</li>
+<li>Poor initialization. OLMo 2 moved to a simple normal distribution with standard deviation 0.02.</li>
+<li>Number format. 16-bit FP16 is less stable than BF16, which trades precision for range.</li>
+</ul></div>
+<div><h4>Prevention and damage control</h4><ul>
+<li>Filter the data. OLMo 2 removed documents with 32 or more repetitions of a span 1 to 13 tokens long.</li>
+<li>Z-loss, a penalty that keeps output logits from drifting.</li>
+<li>No weight decay on embeddings (chapter 3).</li>
+<li>QK-norm: normalize queries and keys before attention. Marin applied it mid-run.</li>
+<li>Rewind to a checkpoint and skip the offending batches. Falcon skipped 1B tokens; PaLM skipped 200 to 500 batches.</li>
+<li>Tighten gradient clipping, the cap on how large one update can be.</li>
+</ul></div>
+</div>
+
+<h2>Mid-training and long context</h2>
+<p>Modern runs often add a <b>mid-training</b> stage between pretraining and post-training, to extend a base model's abilities. Qwen3, for example, trained on 30T tokens of general data at 4k context, then 5T tokens of reasoning data, then a long-context stage at 32k.</p>
+<p>SmolLM3 used this stage to extend its <b>context length</b>, the number of tokens the model can read at once. The model trained at 4k for the main run. Training at long context from the start would be slow, since cost grows with sequence length, and most documents are short anyway.</p>
+<div id="ctx"></div>
+<ul class="rules">
+<li>Each extension was its own short run with a fresh learning-rate schedule over 50B tokens. This beat extending the context during the last 100B tokens of the main decay.</li>
+<li>The RoPE base from chapter 4 was raised with the context: 2M for 32k and 5M for 64k. A base of 10M scored slightly better on RULER, a long-context benchmark, but hurt GSM8k math scores.</li>
+<li>Upsampling long documents gave no gain. Sliding-window attention at 4k, 8k or 16k did worse on RULER.</li>
+<li>YaRN, a method that rescales RoPE at inference time, extended the 64k model to 128k without training. It worked better from the 64k checkpoint than from the 32k one. At 256k, performance degraded.</li>
+</ul>
+
+<h2>Rules from this chapter</h2>
+<ul class="rules">
+<li>Test what you will run. Each of the four bugs lived in a difference between the ablations and the real run: dataset size, step count, a new data loader, a parallelism setting.</li>
+<li>Watch throughput and evaluations, not only loss.</li>
+<li>Keep a reference curve from an earlier model to compare against.</li>
+<li>When a spike appears, decide by its recovery: wait, rewind and skip, or stop.</li>
+<li>Restart early if the foundation is wrong. It is cheaper at 1T tokens than at 10T.</li>
+</ul>
+</main><footer id="foot"></footer>
+<script src="assets/core.js"></script><script src="assets/ch08.js"></script></body></html>

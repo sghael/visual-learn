@@ -14,6 +14,7 @@ Live site: https://sghael.github.io/visual-learn/
 | [`gcp-accelerators/`](gcp-accelerators/) | [Google Cloud accelerators](https://sghael.github.io/visual-learn/gcp-accelerators/) | GPUs and TPUs on Google Cloud: how they multiply matrices, the lineup, the roofline, interconnects, and a chip-count estimate |
 | [`register-tokens/`](register-tokens/) | [Register tokens](https://sghael.github.io/visual-learn/register-tokens/) | High-norm patch tokens in vision transformers and the effect of adding register tokens |
 | [`rl-agentic-llms/`](rl-agentic-llms/) | [Reinforcement learning for LLM agents](https://sghael.github.io/visual-learn/rl-agentic-llms/) | Policy gradients, GRPO, reward models and KL penalties, verifiable rewards, tool-use training, and reward hacking |
+| [`smol-training-playbook/`](smol-training-playbook/) | [Smol Training Playbook](https://sghael.github.io/visual-learn/smol-training-playbook/) | How Hugging Face built SmolLM3, in ten chapters: ablations, attention, position, mixture of experts, optimizers, data, debugging, post-training, and GPU infrastructure |
 | [`k2-horizon/`](k2-horizon/) | [K2 Horizon](https://sghael.github.io/visual-learn/k2-horizon/) | Model configs, mixture-of-experts and MoVA layers, Uno diffusion drafting, training stages, and reported benchmarks |
 | [`pareto-front/`](pareto-front/) | [Intelligence versus cost](https://sghael.github.io/visual-learn/pareto-front/) | The Pareto frontier of Intelligence Index score against cost per task, and how it filled in quarter by quarter |
 

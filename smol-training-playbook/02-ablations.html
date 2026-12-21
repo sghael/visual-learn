@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2. Ablations and evaluation · Smol Training Playbook · Visual Learn</title>
+<meta name="description" content="How small experiments and careful evaluation decide the design of a large training run.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%231c1b18'/%3E%3Cpath d='M18 20l14 26 14-26' fill='none' stroke='%23fcfbf7' stroke-width='6'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=Source+Sans+3:wght@400;500;600&family=IBM+Plex+Mono:wght@400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body data-ch="2">
+<header id="top"></header>
+<main>
+  <section class="hero">
+    <h1>Every big model starts with a small ablation</h1>
+    <p class="lede">Intuition is a poor guide to what helps a language model. The playbook's answer is to run many small, cheap, controlled experiments before spending a month of cluster time.</p>
+  </section>
+
+  <h2>What an ablation is</h2>
+  <p>An <b>ablation</b> is a controlled experiment: train two models that differ in exactly one choice, then compare them. The playbook's example of why this is needed is arXiv. Scientific papers look like ideal training data, yet for small models they can hurt, because the text is narrow in style compared with the varied writing models learn best from. Nobody would guess that from first principles.</p>
+  <p>An ablation setup needs two properties. It must be <b>fast</b>, so many ideas can be tested. It must be <b>reliable</b>, so that a difference between two runs reflects the change and not chance.</p>
+
+  <h2>Start from a baseline, then derisk</h2>
+  <p>Nobody designs a model from nothing. Qwen started from Llama's architecture, Llama 3 from Llama 2, Kimi K2 from DeepSeek-V3. A good <b>baseline</b> matches your constraints, has been proven at multi-trillion-token scale, has published hyperparameters, and is supported by your training and inference software.</p>
+  <p>From there the discipline is <b>derisking</b>: never change anything unless a test shows that it helps, or that it brings a benefit such as lower memory without hurting quality beyond what you accept. When a change works, it becomes part of the new baseline and the next change is tested against that.</p>
+  <div class="note"><b>SmolLM3's ablation setup</b>A 1-billion-parameter transformer copying the Llama 3.2 1B layout, trained on 45 billion tokens. One run takes about a day and a half on eight H100 GPUs. The playbook's printed configuration works out to about 30 billion tokens (20,000 steps of 1.5 million tokens), so the two figures in the source differ.</div>
+
+  <h2>Keep comparisons fair: count the parameters</h2>
+  <p>Some changes alter the size of the model. Sharing fewer attention heads removes parameters; untying the embeddings adds a whole extra table. A bigger model usually scores better for that reason alone, so the playbook adjusts layer count or width to keep sizes matched. This calculator uses the same accounting as the playbook's helper function, for a Llama-style model without bias terms.</p>
+  <div id="params"></div>
+  <p>Three terms appear here and return in chapter 3. The <b>embedding table</b> maps each of the vocabulary's tokens to a vector. <b>Attention</b> lets each token read from earlier tokens. The <b>feed-forward network</b> (FFN) is the per-token computation that follows attention, and it holds most of the weights.</p>
+
+  <h2>How to tell which run won</h2>
+  <p>Training loss is the first signal, but it misleads in several cases. Wikipedia gives a lower loss than web pages because it is more predictable, not because it teaches more. Changing the tokenizer makes losses incomparable. So the playbook relies on <b>downstream evaluations</b>, benchmark tasks scored separately from training. A benchmark is useful for ablations when it has four properties:</p>
+  <ul class="rules">
+    <li><b>Monotonicity.</b> Scores rise as the model trains longer.</li>
+    <li><b>Low noise.</b> Identical setups with different random seeds give similar scores.</li>
+    <li><b>Above-random performance.</b> The task shows signal early. A task that sits at chance for most of the run tells you nothing.</li>
+    <li><b>Ranking consistency.</b> If setup A beats setup B early, it still does later.</li>
+  </ul>
+  <p>How a question is posed matters as much as which benchmark it comes from. There are three common formulations.</p>
+  <div id="formats"></div>
+  <p>The playbook uses the cloze formulation for small ablations and adds the multiple-choice format in the main run. The reason is that models only learn the A/B/C/D convention late: for the 1.7B SmolLM2, MMLU in multiple-choice format stayed at chance until about 6 trillion tokens. The ablation suite is MMLU, ARC, HellaSwag, WinoGrande, CommonSenseQA, OpenBookQA and PIQA, with GSM8K (math), HumanEval (code) and RULER (long context) added for the 3B experiments.</p>
+
+  <h2>Signal against noise</h2>
+  <p>Differences between ablations are often small. If two runs of the <i>same</i> setup differ by a point because of random seeds, a one-point gain from a new idea means little. Try it: set a true improvement and a noise level, then see how often a single comparison names the right winner.</p>
+  <div id="noise"></div>
+
+  <h2>What ablations cost</h2>
+  <p>SmolLM3 needed more than 100 ablations. Together with the debugging and restart described in chapter 8, they consumed 161,280 GPU hours, more than half the cost of the main run.</p>
+  <div id="budget"></div>
+  <p>The playbook makes the same point about DeepSeek-V3's widely quoted $5.6M training cost: that figure covers the final run only, not the research that found the recipe.</p>
+
+  <h2>Rules of engagement</h2>
+  <p>The playbook's summary is "be paranoid".</p>
+  <ul class="rules">
+    <li><b>Validate the evaluation suite first.</b> Reproduce published scores of known models before trusting your own. For generated answers, read samples by hand to check prompt formatting and answer extraction.</li>
+    <li><b>Test every change.</b> A library upgrade or a two-line commit can shift results.</li>
+    <li><b>Change one thing at a time.</b> Combine successful changes afterwards and test again.</li>
+    <li><b>Train on enough tokens and use enough evaluations.</b> If something hurts at small scale you can rule it out. If it helps, train longer before believing it.</li>
+    <li><b>Keep one training framework.</b> Do not switch between ablations and the final run. SmolLM3 used Nanotron, Hugging Face's own framework, throughout.</li>
+  </ul>
+</main>
+<footer id="foot"></footer>
+<script src="assets/core.js"></script>
+<script src="assets/ch02.js"></script>
+</body>
+</html>

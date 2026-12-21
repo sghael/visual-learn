@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>7. Data curation · Smol Training Playbook · Visual Learn</title>
+<meta name="description" content="How training data is mixed, repeated and ordered into a multi-stage curriculum."><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%231c1b18'/%3E%3Cpath d='M18 20l14 26 14-26' fill='none' stroke='%23fcfbf7' stroke-width='6'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=Source+Sans+3:wght@400;500;600&family=IBM+Plex+Mono:wght@400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/site.css"></head>
+<body data-ch="7"><header id="top"></header><main>
+<section class="hero"><h1>Data curation</h1>
+<p class="lede">The architecture decides how a model learns. The data decides what it learns. The playbook's view is that data choices move results more than architecture or optimizer choices do, and that no amount of compute makes up for training on the wrong content.</p></section>
+
+<h2>A mixture is a budget</h2>
+<p>A general model needs several kinds of text: ordinary web pages, other languages, source code, mathematics. The <b>mixture</b> is the share of training that each source receives.</p>
+<p>Those shares add up to 100%. Raising one lowers the others. A model that sees more code sees less of everything else, and its performance in a domain depends heavily on how much relevant data it saw. The effects are hard to predict and differ between model sizes, so the mixture has to be found by ablation.</p>
+<div class="note"><b>Run data ablations at full model size</b> This is the one place the playbook departs from its own advice in chapter 2. A small model has less capacity: it may struggle with many languages where a larger one absorbs them. SmolLM3's data ablations used the 3B model itself, on short runs of 50B and 100B tokens.</div>
+
+<div id="mix"></div>
+
+<h3>How SmolLM3 set each share</h3>
+<div class="scroll"><table>
+<tr><th>Source</th><th>Share</th><th>Available</th><th>What the ablations showed</th></tr>
+<tr><td><b>English web</b></td><td class="n">75%</td><td class="n">5.1T tokens</td><td>FineWeb-Edu helps on educational and science benchmarks; DCLM helps common-sense reasoning. Of five ratios tested, 60/40 and 50/50 were best. The team used 50/50.</td></tr>
+<tr><td><b>Multilingual web</b></td><td class="n">12%</td><td class="n">628B tokens</td><td>Improved French, Spanish, German, Italian and Portuguese without lowering English scores. Ten more languages were added in small amounts.</td></tr>
+<tr><td><b>Code</b></td><td class="n">10%</td><td class="n">not stated</td><td>A published recommendation of 25% caused significant drops on English benchmarks. 10% did not improve those benchmarks over 0%, but was kept because writing code was a goal.</td></tr>
+<tr><td><b>Math</b></td><td class="n">3%</td><td class="n">54B tokens</td><td>Limited by supply. More would have meant repeating the data more than five times.</td></tr>
+</table></div>
+
+<h2>Why not use only the best data?</h2>
+<p>Within every source, some documents teach more than others. Filtering to keep only those sounds attractive. The problem is quantity. A run of 11 trillion tokens needs a great deal of text, and a small filtered set would be shown to the model many times over. The playbook cites evidence that this repetition is harmful. A large run therefore needs to use both the best data and the merely good.</p>
+<div id="repeat"></div>
+
+<h2>Changing the mixture during training</h2>
+<p>Early models used one mixture from start to finish. Recent ones change it in stages, called <b>curriculum</b> or multi-stage training. The reasoning is that a model's final behavior is shaped most by what it saw last. So plentiful sources go first, and small high-quality sources are saved for the end, where they have the most effect and need the fewest repeats.</p>
+<p>The final stage coincides with the learning-rate decay from chapter 6. It is called the <b>annealing phase</b>.</p>
+<div id="curric"></div>
+<p>Some changes are planned. Others respond to what monitoring shows. During SmolLM2's training, math and code scores lagged, so the team built two new datasets (FineMath and Stack-Edu) and added them mid-run. Being able to do that is one of the reasons to prefer a schedule with a long flat phase.</p>
+
+<h2>Testing a dataset without retraining</h2>
+<p>A new dataset intended for a late stage cannot be judged by training from scratch, because that is not how it will be used. The playbook uses <b>annealing ablations</b>: take a checkpoint from late in the real run, continue training briefly on a changed mixture, and compare.</p>
+<div id="anneal"></div>
+
+<h3>Automated mixing</h3>
+<p>Methods exist that learn mixture weights automatically, among them DoReMi, RHO-LOSS and RegMix. In the team's earlier projects, DoReMi and RHO-LOSS tended to settle on weights close to the natural sizes of the datasets, in effect "use more of what you have more of", and did not beat careful manual ablations.</p>
+
+<h2>Rules from this chapter</h2>
+<ul class="rules">
+<li>Start from the question "what should the model be good at?" and choose sources to match.</li>
+<li>Treat every increase in one source as a decrease in the others, and measure both sides.</li>
+<li>Check supply. A share is only usable if it does not force heavy repetition.</li>
+<li>Run data ablations at the target model size.</li>
+<li>Save small, high-quality datasets for the final stages.</li>
+</ul>
+</main><footer id="foot"></footer>
+<script src="assets/core.js"></script><script src="assets/ch07.js"></script></body></html>
